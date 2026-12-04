@@ -1,0 +1,11 @@
+[package]
+name = "ivm_abi"
+version = "0.1.0"
+edition = "2027"
+[toolchain]
+makoto = "0.1.0"
+[library]
+modules = ["program_header","pointer_abi"]
+[dependencies]
+byteorder = { path = "../byteorder" }
+iroha_crypto = { path = "../iroha_crypto" }

@@ -1,0 +1,140 @@
+use byteorder::Endian;
+
+pub fn type_id(kind: Kind) -> u16 {
+    match kind {
+        Kind::AccountId => 1,
+        Kind::AssetDefinitionId => 2,
+        Kind::Name => 3,
+        Kind::Json => 4,
+        Kind::NftId => 5,
+        Kind::Blob => 6,
+        Kind::AssetId => 7,
+        Kind::DomainId => 8,
+        Kind::NoritoBytes => 9,
+        Kind::DataSpaceId => 10,
+        Kind::AxtDescriptor => 11,
+        Kind::ProofBlob => 13,
+        Kind::SoracloudRequest => 14,
+        Kind::SoracloudResponse => 15,
+        Kind::Quantity => 16,
+        Kind::Int => 17,
+        Kind::Decimal => 18,
+        Kind::AxtAnchoredSpendV1 => 19,
+    }
+}
+pub fn from_id(id: u16) -> Option<Kind> {
+    match id {
+        1 => Some(Kind::AccountId),
+        2 => Some(Kind::AssetDefinitionId),
+        3 => Some(Kind::Name),
+        4 => Some(Kind::Json),
+        5 => Some(Kind::NftId),
+        6 => Some(Kind::Blob),
+        7 => Some(Kind::AssetId),
+        8 => Some(Kind::DomainId),
+        9 => Some(Kind::NoritoBytes),
+        10 => Some(Kind::DataSpaceId),
+        11 => Some(Kind::AxtDescriptor),
+        13 => Some(Kind::ProofBlob),
+        14 => Some(Kind::SoracloudRequest),
+        15 => Some(Kind::SoracloudResponse),
+        16 => Some(Kind::Quantity),
+        17 => Some(Kind::Int),
+        18 => Some(Kind::Decimal),
+        19 => Some(Kind::AxtAnchoredSpendV1),
+        _ => None,
+    }
+}
+
+pub fn allowed(profile: Profile, kind: Kind) -> bool {
+    profile != Profile::C10GenericCarrier || kind == Kind::NoritoBytes
+}
+pub fn open(bytes: &[u8], used: usize) -> Option<View> {
+    if used > bytes.len() || used < 39 || bytes[2] != 1 {
+        return None;
+    }
+    let n = match byteorder::read_uint(&bytes, 3, used, 4, Endian::Big) {
+        Some(v) => v as usize,
+        None => {
+            return None;
+        }
+    };
+    if n != used - 39 {
+        return None;
+    }
+    let hash = match iroha_hash::hash_range(&bytes, 7, n) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        if hash[i] != bytes[7 + n + i] {
+            return None;
+        }
+        i += 1;
+    }
+    let id = (bytes[0] as u16) << 8 | bytes[1] as u16;
+    let kind = match from_id(id) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    Some(View { kind: kind, start: 7, length: n })
+}
+pub fn encode(kind: Kind, payload: &[u8], used: usize, out: &mut [u8]) -> Option<usize> {
+    if used > payload.len() || used > 0xffffffff || out.len() < 39 || used > out.len() - 39 {
+        return None;
+    }
+    let total = 39 + used;
+    let id = type_id(kind);
+    out[0] = (id >> 8) as u8;
+    out[1] = id as% u8;
+    out[2] = 1;
+    let encoded = byteorder::write_uint(&mut out, 3, total, 4, Endian::Big, used as u64);
+    assert encoded;
+    let hash = iroha_hash::hash_prefix(&payload, used);
+    let mut i: usize = 0;
+    while i < used
+        decreases used - i
+    {
+        out[7 + i] = payload[i];
+        i += 1;
+    }
+    i = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[7 + used + i] = hash[i];
+        i += 1;
+    }
+    Some(total)
+}
+
+#[test]
+fn canonical_pointer_and_carrier_policy() {
+    let payload = b"DATA";
+    let mut wire = [71u8; 45];
+    let n = encode(Kind::Blob, &payload, 4, &mut wire);
+    assert n == Some(43);
+    let v = match open(&wire, 43) {
+        Some(value) => value,
+        None => {
+            assert false;
+            return;
+        }
+    };
+    let accepted = allowed(Profile::C10AbiV1, v.kind);
+    let carrier = allowed(Profile::C10GenericCarrier, v.kind);
+    assert accepted && !carrier;
+    wire[2] = 2;
+    let bad = open(&wire, 43);
+    assert bad == None;
+    let mut small = [17u8; 38];
+    let short = encode(Kind::Blob, &payload, 0, &mut small);
+    assert short == None && small == [17u8; 38];
+}

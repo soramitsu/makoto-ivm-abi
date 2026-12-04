@@ -1,0 +1,56 @@
+/// Host profile resolved from authenticated execution context before reading any artifact bytes.
+pub enum Profile {
+    BaselineAbiV1,
+    C10AbiV1,
+    C10RuntimeLifecycle,
+    C10GenericCarrier,
+}
+/// The fixed header's first consensus-visible failure class, in the Rust profile's precedence.
+pub enum Status {
+    Valid,
+    InvalidMetadata,
+    UnsupportedProgramVersion,
+    UnsupportedProgramFeatureBits,
+    UnsupportedProgramAbiVersion,
+    VectorLengthTooLarge,
+    MissingMaxCycles,
+    MaxCyclesWithoutZk,
+    ArtifactAbiHashMismatch,
+}
+#[derive(Copy)]
+pub struct Metadata {
+    pub major: u8,
+    pub minor: u8,
+    pub mode: u8,
+    pub cycles: u64,
+    pub abi_version: u8,
+}
+#[derive(Copy)]
+pub struct Header {
+    pub metadata: Metadata,
+    pub header_len: usize,
+    pub vector_length: u8,
+    pub declares_contract: bool,
+}
+pub fn abi_hash(profile: Profile) -> [u8; 32];
+/// Inspect the initialized prefix and fill out only after the profile accepts its fixed header.
+/// A contract-interface marker identifies the next section; section and code validity require separate checks.
+pub fn inspect(profile: Profile, bytes: &[u8], used: usize, out: &mut Header) -> Status;
+/// Encode metadata in the selected engine's layout. Rust emits zero hash bytes for an unsupported ABI version.
+pub fn encode(
+    profile: Profile,
+    metadata: Metadata,
+    vector_length: u8,
+    out: &mut [u8],
+) -> Option<usize>;
+/// Validate the separate baseline Core header policy, including its mandatory nonzero cycle budget.
+pub fn baseline_header_policy(metadata: Metadata, vector_length: u8) -> Status;
+pub enum CycleStatus {
+    Valid,
+    InvalidLimit,
+    MissingMaxCycles,
+    MaxCyclesExceedsFuel,
+    MaxCyclesExceedsUpperBound,
+}
+/// The baseline governed cycle limit checks fuel before the node ceiling. All limits must be nonzero.
+pub fn baseline_cycle_limits(cycles: u64, upper_bound: u64, fuel: u64) -> CycleStatus;

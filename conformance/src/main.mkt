@@ -1,0 +1,266 @@
+use program_header::CycleStatus;
+use program_header::Profile;
+use program_header::Status;
+use program_header::Metadata;
+use program_header::Header;
+fn byte() -> u8
+    uses io
+{
+    match read_byte() {
+        Some(v) => v,
+        None => {
+            assert false;
+            0
+        }
+    }
+}
+fn size() -> usize
+    uses io
+{
+    let mut n: usize = 0;
+    let mut i: usize = 0;
+    while i < 4
+        decreases 4 - i
+    {
+        n |= (byte() as usize) << (8 * i) as u32;
+        i += 1;
+    }
+    n
+}
+fn word() -> u64
+    uses io
+{
+    let mut n: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        n |= (byte() as u64) << (8 * i) as u32;
+        i += 1;
+    }
+    n
+}
+fn fill(out: &mut [u8], used: usize)
+    uses io
+{
+    let mut i: usize = 0;
+    while i < used
+        decreases used - i
+    {
+        out[i] = byte();
+        i += 1;
+    }
+}
+fn profile(id: u8) -> Profile {
+    match id {
+        0 => Profile::BaselineAbiV1,
+        1 => Profile::C10AbiV1,
+        2 => Profile::C10RuntimeLifecycle,
+        _ => Profile::C10GenericCarrier,
+    }
+}
+fn status_id(s: Status) -> u8 {
+    match s {
+        Status::Valid => 0,
+        Status::InvalidMetadata => 1,
+        Status::UnsupportedProgramVersion => 2,
+        Status::UnsupportedProgramFeatureBits => 3,
+        Status::UnsupportedProgramAbiVersion => 4,
+        Status::VectorLengthTooLarge => 5,
+        Status::MissingMaxCycles => 6,
+        Status::MaxCyclesWithoutZk => 7,
+        Status::ArtifactAbiHashMismatch => 8,
+    }
+}
+fn metadata() -> Metadata
+    uses io
+{
+    let major = byte();
+    let minor = byte();
+    let mode = byte();
+    let abi = byte();
+    let cycles = word();
+    Metadata { major: major, minor: minor, mode: mode, cycles: cycles, abi_version: abi }
+}
+fn inspect(p: Profile, used: usize, raw: &mut [u8]) -> bool
+    uses io
+{
+    let prefix = size();
+    if prefix > raw.len() || prefix > used {
+        return false;
+    }
+    fill(&mut raw, prefix);
+    let mut out = Header {
+        metadata: Metadata { major: 0, minor: 0, mode: 0, cycles: 0, abi_version: 0 },
+        header_len: 0,
+        vector_length: 0,
+        declares_contract: false,
+    };
+    let status = program_header::inspect(p, &raw, used, &mut out);
+    let expected = byte();
+    if status_id(status) != expected {
+        return false;
+    }
+    if expected != 0 {
+        return out.header_len == 0;
+    }
+    let size = byte() as usize;
+    let vector = byte();
+    let contract = byte();
+    let meta = metadata();
+    if out.metadata != meta
+        || out.header_len != size
+        || out.vector_length != vector
+        || out.declares_contract != (contract == 1) {
+        return false;
+    }
+    let mut encoded = [0u8; 49];
+    let n = program_header::encode(p, out.metadata, vector, &mut encoded);
+    if n != Some(size) {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < size
+        decreases size - i
+    {
+        if encoded[i] != raw[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+fn encode(p: Profile) -> bool
+    uses io
+{
+    let m = metadata();
+    let vector = byte();
+    let count = byte() as usize;
+    let mut expected = [0u8; 49];
+    fill(&mut expected, count);
+    let mut dst = [0u8; 49];
+    let got = program_header::encode(p, m, vector, &mut dst);
+    got == Some(count) && dst == expected
+}
+fn tlv(p: Profile) -> bool
+    uses io
+{
+    let used = size();
+    let mut input = [0u8; 4200];
+    if used > 4200 {
+        return false;
+    }
+    fill(&mut input, used);
+    let flag = byte();
+    let opened = pointer_abi::open(&input, used);
+    if flag == 0 {
+        return match opened {
+            None => true,
+            Some(v) => false,
+        };
+    }
+    let id = byte() as u16;
+    let policy = byte();
+    let n = size();
+    let v = match opened {
+        Some(x) => x,
+        None => {
+            return false;
+        }
+    };
+    if pointer_abi::type_id(v.kind) != id
+        || (pointer_abi::allowed(p, v.kind) != (policy == 1))
+        || v.start != 7
+        || v.length != n
+        || n > 4161 {
+        return false;
+    }
+    let mut payload = [0u8; 4161];
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        payload[i] = input[7 + i];
+        i += 1;
+    }
+    let mut encoded = [0u8; 4200];
+    let len = pointer_abi::encode(v.kind, &payload, n, &mut encoded);
+    if len != Some(used) {
+        return false;
+    }
+    i = 0;
+    while i < used
+        decreases used - i
+    {
+        if encoded[i] != input[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+fn run(op: u8) -> bool
+    uses io
+{
+    let p = profile(byte());
+    if op == 1 {
+        let n = size();
+        if n <= 256 {
+            let mut data = [0u8; 256];
+            return inspect(p, n, &mut data);
+        }
+        let ok = inspect(p, n, &mut scratch_bytes(1048626));
+        return ok;
+    }
+    if op == 2 {
+        return encode(p);
+    }
+    if op == 3 {
+        return tlv(p);
+    }
+    if op == 4 {
+        let meta = metadata();
+        let vector = byte();
+        let expected = byte();
+        return status_id(program_header::baseline_header_policy(meta, vector)) == expected;
+    }
+    if op == 5 {
+        let cycles = word();
+        let fuel = word();
+        let ceiling = word();
+        let status = program_header::baseline_cycle_limits(cycles, ceiling, fuel);
+        let n: u8 = match status {
+            CycleStatus::Valid => 0,
+            CycleStatus::InvalidLimit => 1,
+            CycleStatus::MissingMaxCycles => 2,
+            CycleStatus::MaxCyclesExceedsFuel => 3,
+            CycleStatus::MaxCyclesExceedsUpperBound => 4,
+        };
+        return n == byte();
+    }
+    false
+}
+fn main() -> u8
+    uses io
+{
+    let mut next = read_byte();
+    let mut ordinal: usize = 0;
+    while next != None && ordinal < 4096
+        decreases 4096 - ordinal
+    {
+        let op = match next {
+            Some(v) => v,
+            None => {
+                return 2;
+            }
+        };
+        if !run(op) {
+            print_uint(ordinal as u64);
+            println();
+            return 1;
+        }
+        ordinal += 1;
+        next = read_byte();
+    }
+    if next == None { 0 } else { 2 }
+}

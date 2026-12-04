@@ -1,0 +1,35 @@
+# IVM ABI for Makoto
+
+This Kamotsu package implements the fixed program-header and pointer-envelope boundaries from Hyperledger Iroha's `ivm_abi` crate. Callers select an Iroha Virtual Machine profile from authenticated execution context before inspecting any program bytes. The ABI version is 1 for all four profiles.
+
+## Program headers
+
+`program_header::inspect` checks the original artifact prefix in the selected profile, returning the first Rust header failure class. On success it reports the metadata, fixed header length, logical vector length and presence of the immediate `CNTR` marker. Contract-section decoding, literal and opcode checks, manifest binding, limits on execution and running instructions have their own admission paths. `encode` emits the selected engine's exact header bytes from metadata.
+
+| Profile | Header | Mode and cycle rules |
+| --- | --- | --- |
+| Baseline ABI V1 | 49 bytes, including a vector length of 0–64 | ZK and VECTOR bits are recognized. The header parser accepts the encoded cycle count. The separate baseline Core policy requires a positive count. |
+| C10 ABI V1 | 48 bytes | The ZK bit requires a nonzero trace bound. A program without ZK has a zero bound. |
+| C10 runtime lifecycle | 48 bytes | The C10 header selects the runtime lifecycle ABI hash. |
+| C10 generic carrier | 48 bytes | The C10 header selects the restricted carrier ABI hash. |
+
+Each profile checks its own 32-byte ABI descriptor hash. Both layouts cap bytes after the fixed header at 1 MiB. `baseline_header_policy` and `baseline_cycle_limits` expose the separate baseline Core checks. The latter takes cycles, the node ceiling, and fuel, in Rust argument order.
+
+## Pointer envelopes
+
+`pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `encode` writes the big-endian type ID, version, big-endian payload length, exact bytes and marked Iroha digest. The package recognizes all 18 production pointer types. `allowed` applies the independently selected host profile. The generic carrier admits only `NoritoBytes`. The other named profiles allow the complete production pointer table. Pointee-specific decoding and VM memory access belong to the consuming host.
+
+## Verification
+
+The package depends on Makoto's `byteorder` and `iroha_crypto` packages. Supply a compiled `ivm_abi` rlib from the Iroha source revision to run the Rust differential.
+
+```sh
+kamotsu test --native
+python3 conformance/compare.py --kamotsu "$(command -v kamotsu)" --ivm-abi-rlib "$IVM_ABI_RLIB"
+```
+
+The reference program invokes the stock encoders, profile-selected header parser, separate baseline admission routines, pointer codec and policy check. The corpus covers unknown and wrong-profile hashes, refusal order, truncated and oversized artifacts, vector and cycle boundaries, every pointer kind, digest mutation, reserved IDs, inconsistent lengths and trailing data.
+
+## License
+
+Apache License 2.0.

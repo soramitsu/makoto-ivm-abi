@@ -1,0 +1,302 @@
+use byteorder::Endian;
+
+pub fn abi_hash(profile: Profile) -> [u8; 32] {
+    match profile {
+        Profile::BaselineAbiV1 => [
+            117,
+            49,
+            180,
+            93,
+            217,
+            215,
+            154,
+            171,
+            195,
+            160,
+            246,
+            74,
+            179,
+            10,
+            5,
+            58,
+            248,
+            71,
+            223,
+            226,
+            72,
+            7,
+            140,
+            255,
+            131,
+            154,
+            178,
+            225,
+            78,
+            50,
+            97,
+            167,
+        ],
+        Profile::C10AbiV1 => [
+            189,
+            213,
+            24,
+            143,
+            186,
+            40,
+            246,
+            100,
+            164,
+            198,
+            114,
+            116,
+            105,
+            52,
+            69,
+            14,
+            241,
+            170,
+            74,
+            46,
+            83,
+            254,
+            63,
+            58,
+            84,
+            51,
+            234,
+            15,
+            247,
+            61,
+            216,
+            73,
+        ],
+        Profile::C10RuntimeLifecycle => [
+            118,
+            240,
+            87,
+            242,
+            90,
+            59,
+            169,
+            161,
+            82,
+            93,
+            201,
+            176,
+            102,
+            222,
+            115,
+            201,
+            130,
+            244,
+            156,
+            47,
+            253,
+            129,
+            128,
+            230,
+            93,
+            218,
+            238,
+            182,
+            77,
+            53,
+            21,
+            175,
+        ],
+        Profile::C10GenericCarrier => [
+            56,
+            136,
+            156,
+            233,
+            7,
+            212,
+            177,
+            71,
+            56,
+            51,
+            14,
+            64,
+            187,
+            231,
+            212,
+            233,
+            211,
+            221,
+            206,
+            149,
+            183,
+            134,
+            156,
+            160,
+            187,
+            91,
+            101,
+            218,
+            65,
+            14,
+            64,
+            35,
+        ],
+    }
+}
+
+fn prefix_policy(metadata: Metadata, vector_length: u8, baseline: bool) -> Status {
+    if metadata.major != 1 || metadata.minor != 1 {
+        return Status::UnsupportedProgramVersion;
+    }
+    let known = if baseline { 3u8 } else { 1u8 };
+    if metadata.mode & (!known) != 0 {
+        return Status::UnsupportedProgramFeatureBits;
+    }
+    if metadata.abi_version != 1 {
+        return Status::UnsupportedProgramAbiVersion;
+    }
+    if baseline && vector_length > 64 {
+        return Status::VectorLengthTooLarge;
+    }
+    Status::Valid
+}
+pub fn baseline_header_policy(metadata: Metadata, vector_length: u8) -> Status {
+    let status = prefix_policy(metadata, vector_length, true);
+    if status != Status::Valid {
+        return status;
+    }
+    if metadata.cycles == 0 { Status::MissingMaxCycles } else { Status::Valid }
+}
+pub fn baseline_cycle_limits(cycles: u64, upper_bound: u64, fuel: u64) -> CycleStatus {
+    if fuel == 0 || upper_bound == 0 {
+        return CycleStatus::InvalidLimit;
+    }
+    if cycles == 0 {
+        return CycleStatus::MissingMaxCycles;
+    }
+    if cycles > fuel {
+        return CycleStatus::MaxCyclesExceedsFuel;
+    }
+    if cycles > upper_bound {
+        return CycleStatus::MaxCyclesExceedsUpperBound;
+    }
+    CycleStatus::Valid
+}
+pub fn inspect(profile: Profile, bytes: &[u8], used: usize, out: &mut Header) -> Status {
+    let baseline = profile == Profile::BaselineAbiV1;
+    let size = if baseline { 49usize } else { 48usize };
+    if used > bytes.len()
+        || used < size
+        || bytes[0] != 73
+        || bytes[1] != 86
+        || bytes[2] != 77
+        || bytes[3] != 0 {
+        return Status::InvalidMetadata;
+    }
+    let vector = if baseline { bytes[7] } else { 0u8 };
+    let at = size - 41;
+    let cycles = match byteorder::read_uint(&bytes, at, used, 8, Endian::Little) {
+        Some(v) => v,
+        None => {
+            return Status::InvalidMetadata;
+        }
+    };
+    let meta = Metadata {
+        major: bytes[4],
+        minor: bytes[5],
+        mode: bytes[6],
+        cycles: cycles,
+        abi_version: bytes[size - 33],
+    };
+    let status = prefix_policy(meta, vector, baseline);
+    if status != Status::Valid {
+        return status;
+    }
+    if !baseline {
+        if meta.mode & 1 != 0 && cycles == 0 {
+            return Status::MissingMaxCycles;
+        }
+        if meta.mode & 1 == 0 && cycles != 0 {
+            return Status::MaxCyclesWithoutZk;
+        }
+    }
+    let expected = abi_hash(profile);
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        if bytes[size - 32 + i] != expected[i] {
+            return Status::ArtifactAbiHashMismatch;
+        }
+        i += 1;
+    }
+    if used - size > 1048576 {
+        return Status::InvalidMetadata;
+    }
+    let contract = used - size >= 4
+        && bytes[size] == 67
+        && bytes[size + 1] == 78
+        && bytes[size + 2] == 84
+        && bytes[size + 3] == 82;
+    out.metadata = meta;
+    out.header_len = size;
+    out.vector_length = vector;
+    out.declares_contract = contract;
+    Status::Valid
+}
+pub fn encode(
+    profile: Profile,
+    metadata: Metadata,
+    vector_length: u8,
+    out: &mut [u8],
+) -> Option<usize> {
+    let baseline = profile == Profile::BaselineAbiV1;
+    let size = if baseline { 49usize } else { 48usize };
+    if size > out.len() {
+        return None;
+    }
+    out[0] = 73;
+    out[1] = 86;
+    out[2] = 77;
+    out[3] = 0;
+    out[4] = metadata.major;
+    out[5] = metadata.minor;
+    out[6] = metadata.mode;
+    if baseline {
+        out[7] = vector_length;
+    }
+    let written = byteorder::write_uint(
+        &mut out,
+        size - 41,
+        size,
+        8,
+        Endian::Little,
+        metadata.cycles,
+    );
+    assert written;
+    out[size - 33] = metadata.abi_version;
+    let id = if metadata.abi_version == 1 { abi_hash(profile) } else { [0u8; 32] };
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[size - 32 + i] = id[i];
+        i += 1;
+    }
+    Some(size)
+}
+
+#[test]
+fn baseline_budget_is_a_separate_check() {
+    let m = Metadata { major: 1, minor: 1, mode: 0, cycles: 0, abi_version: 1 };
+    let mut bytes = [0u8; 55];
+    let n = encode(Profile::BaselineAbiV1, m, 0, &mut bytes);
+    assert n == Some(49);
+    bytes[49] = 67;
+    bytes[50] = 78;
+    bytes[51] = 84;
+    bytes[52] = 82;
+    let mut h = Header { metadata: m, header_len: 0, vector_length: 0, declares_contract: false };
+    let header = inspect(Profile::BaselineAbiV1, &bytes, 53, &mut h);
+    let admission = baseline_header_policy(h.metadata, h.vector_length);
+    assert header == Status::Valid && h.declares_contract && admission == Status::MissingMaxCycles;
+    let bad = inspect(Profile::C10AbiV1, &bytes, 53, &mut h);
+    assert bad != Status::Valid && h.header_len == 49;
+}
