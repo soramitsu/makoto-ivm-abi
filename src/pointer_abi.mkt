@@ -50,19 +50,23 @@ pub fn allowed(profile: Profile, kind: Kind) -> bool {
     profile != Profile::C10GenericCarrier || kind == Kind::NoritoBytes
 }
 pub fn open(bytes: &[u8], used: usize) -> Option<View> {
-    if used > bytes.len() || used < 39 || bytes[2] != 1 {
+    open_range(&bytes, 0, used)
+}
+
+pub fn open_range(bytes: &[u8], start: usize, end: usize) -> Option<View> {
+    if start > end || end > bytes.len() || end - start < 39 || bytes[start + 2] != 1 {
         return None;
     }
-    let n = match byteorder::read_uint(&bytes, 3, used, 4, Endian::Big) {
+    let n = match byteorder::read_uint(&bytes, start + 3, end, 4, Endian::Big) {
         Some(v) => v as usize,
         None => {
             return None;
         }
     };
-    if n != used - 39 {
+    if n != end - start - 39 {
         return None;
     }
-    let hash = match iroha_hash::hash_range(&bytes, 7, n) {
+    let hash = match iroha_hash::hash_range(&bytes, start + 7, n) {
         Some(v) => v,
         None => {
             return None;
@@ -72,19 +76,19 @@ pub fn open(bytes: &[u8], used: usize) -> Option<View> {
     while i < 32
         decreases 32 - i
     {
-        if hash[i] != bytes[7 + n + i] {
+        if hash[i] != bytes[start + 7 + n + i] {
             return None;
         }
         i += 1;
     }
-    let id = (bytes[0] as u16) << 8 | bytes[1] as u16;
+    let id = (bytes[start] as u16) << 8 | bytes[start + 1] as u16;
     let kind = match from_id(id) {
         Some(v) => v,
         None => {
             return None;
         }
     };
-    Some(View { kind: kind, start: 7, length: n })
+    Some(View { kind: kind, start: start + 7, length: n })
 }
 pub fn encode(kind: Kind, payload: &[u8], used: usize, out: &mut [u8]) -> Option<usize> {
     if used > payload.len() || used > 0xffffffff || out.len() < 39 || used > out.len() - 39 {
@@ -137,4 +141,27 @@ fn canonical_pointer_and_carrier_policy() {
     let mut small = [17u8; 38];
     let short = encode(Kind::Blob, &payload, 0, &mut small);
     assert short == None && small == [17u8; 38];
+}
+
+#[test]
+fn nested_pointer_checks_the_exact_range() {
+    let mut ptr = [0u8; 42];
+    let data = b"abc";
+    let count = encode(Kind::Blob, &data, 3, &mut ptr);
+    assert count == Some(42);
+    let mut full = [171u8; 50];
+    let mut i: usize = 0;
+    while i < 42
+        decreases 42 - i
+    {
+        full[3 + i] = ptr[i];
+        i += 1;
+    }
+    let found = open_range(&full, 3, 45);
+    let short = open_range(&full, 3, 44);
+    let extra = open_range(&full, 3, 46);
+    let reversed = open_range(&full, 46, 3);
+    let outside = open_range(&full, 3, 51);
+    assert found == Some(View { kind: Kind::Blob, start: 10, length: 3 });
+    assert short == None && extra == None && reversed == None && outside == None;
 }

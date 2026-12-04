@@ -32,5 +32,7 @@ pub fn from_id(id: u16) -> Option<Kind>;
 pub fn allowed(profile: Profile, kind: Kind) -> bool;
 /// Validate the V1 TLV framing and payload digest; returns a range into the supplied bytes.
 pub fn open(bytes: &[u8], used: usize) -> Option<View>;
+/// Validate exactly [start, end) inside a larger immutable image and return its absolute payload range.
+pub fn open_range(bytes: &[u8], start: usize, end: usize) -> Option<View>;
 /// Encode V1 using the initialized prefix of the payload and exact Iroha payload hash.
 pub fn encode(kind: Kind, payload: &[u8], used: usize, out: &mut [u8]) -> Option<usize>;

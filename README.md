@@ -17,7 +17,7 @@ Each profile checks its own 32-byte ABI descriptor hash. Both layouts cap bytes 
 
 ## Pointer envelopes
 
-`pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `encode` writes the big-endian type ID, version, big-endian payload length, exact bytes and marked Iroha digest. The package recognizes all 18 production pointer types. `allowed` applies the independently selected host profile. The generic carrier admits only `NoritoBytes`. The other named profiles allow the complete production pointer table. Pointee-specific decoding and VM memory access belong to the consuming host.
+`pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `open_range` checks an exact nested envelope and returns its absolute payload offset in the original image. `encode` writes the big-endian type ID, version, big-endian payload length, exact bytes and marked Iroha digest. The package recognizes all 18 production pointer types. `allowed` applies the independently selected host profile. The generic carrier admits only `NoritoBytes`. The other named profiles allow the complete production pointer table. Pointee-specific decoding and VM memory access belong to the consuming host.
 
 ## Verification
 
