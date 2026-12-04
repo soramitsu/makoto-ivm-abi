@@ -199,10 +199,50 @@ fn tlv(p: Profile) -> bool
     }
     true
 }
+fn release_descriptors(abi: &mut [u8], gas: &mut [u8], host: &mut [u8]) -> bool
+    uses io
+{
+    let abi_len = abi.len();
+    fill(&mut abi, abi_len);
+    let gas_len = gas.len();
+    fill(&mut gas, gas_len);
+    let host_len = host.len();
+    fill(&mut host, host_len);
+    let mut expected = [0u8; 32];
+    fill(&mut expected, 32);
+    let original = baseline_surface::authenticate(&abi, &gas, &host);
+    abi[20] ^= 1;
+    let altered_abi = baseline_surface::authenticate(&abi, &gas, &host);
+    abi[20] ^= 1;
+    gas[1000] ^= 1;
+    let altered_gas = baseline_surface::authenticate(&abi, &gas, &host);
+    gas[1000] ^= 1;
+    host[113] ^= 1;
+    let altered_host = baseline_surface::authenticate(&abi, &gas, &host);
+    original == Some(expected) && altered_abi == None && altered_gas == None && altered_host == None
+}
+
 fn run(op: u8) -> bool
     uses io
 {
     let p = profile(byte());
+    if op == 6 {
+        let end = size();
+        if end > 131072 { return false; }
+        let mut i: usize = 0;
+        while i < end decreases end - i {
+            let expected = byte();
+            let contract = baseline_surface::allows(i as u32, true);
+            let generic = baseline_surface::allows(i as u32, false);
+            if contract != ((expected & 1) != 0) || generic != ((expected & 2) != 0) { return false; }
+            i += 1;
+        }
+        return !baseline_surface::allows(u32::MAX, false);
+    }
+    if op == 7 {
+        let ok = release_descriptors(&mut scratch_bytes(131466), &mut scratch_bytes(9255), &mut scratch_bytes(114));
+        return ok;
+    }
     if op == 1 {
         let n = size();
         if n <= 256 {

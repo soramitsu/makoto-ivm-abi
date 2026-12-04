@@ -253,6 +253,21 @@ fn main() {
         }
         c.bytes.push(tag);
     }
+    // Exercise every assigned and unassigned number through the upper boundary.
+    let end = ivm_abi::syscalls::abi_syscall_list()
+        .last()
+        .copied()
+        .unwrap()
+        + 2;
+    c.start(6, 0);
+    c.len(end as usize);
+    let policy = ivm_abi::SyscallPolicy::AbiV1;
+    for number in 0..end {
+        let contract = ivm_abi::syscalls::is_syscall_allowed(policy, number);
+        let generic = ivm_abi::syscalls::is_generic_program_syscall_allowed(policy, number);
+        c.bytes.push(u8::from(contract) | (u8::from(generic) << 1));
+    }
+    eprintln!("{end} baseline syscall numbers checked in contract and generic mode");
     eprintln!("{} original Rust IVM ABI cases", c.count);
     io::stdout().lock().write_all(&c.bytes).unwrap();
 }

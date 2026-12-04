@@ -1,0 +1,7 @@
+/// Check baseline ABI v1 syscall number admission for a contract or a generic program.
+/// Issuing the call still requires its metered execution handler and host authority.
+pub fn allows(number: u32, contract: bool) -> bool;
+
+/// Authenticate the original baseline ABI descriptor, gas schedule and framed HostProfile
+/// descriptor against the release. Return the domain-separated runtime definition identity.
+pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
