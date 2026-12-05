@@ -260,6 +260,77 @@ const DEFINITION: [u8; 32] = [
     0x99,
 ];
 
+// Baseline contract profile with authenticated complete, empty read/write hints and public execution.
+// The ranges contain only registered no-access calls. The two private inputs require ZK mode.
+const PUBLIC_EMPTY_ENTRY: [u32; 48] = [
+    0x0,
+    0x4,
+    0x56,
+    0x5f,
+    0x66,
+    0x67,
+    0x77,
+    0x77,
+    0x79,
+    0x7d,
+    0x80,
+    0x83,
+    0x90,
+    0x9a,
+    0xa4,
+    0xa4,
+    0xa8,
+    0xa8,
+    0xe0,
+    0xe0,
+    0xf0,
+    0xf1,
+    0xf4,
+    0xf7,
+    0xfa,
+    0xfa,
+    0xfc,
+    0xfc,
+    0xff,
+    0xff,
+    0x10020,
+    0x10028,
+    0x10034,
+    0x10037,
+    0x1004e,
+    0x1004e,
+    0x10050,
+    0x10053,
+    0x10100,
+    0x1011a,
+    0x10120,
+    0x10130,
+    0x10140,
+    0x10150,
+    0x10160,
+    0x10162,
+    0x10166,
+    0x10167,
+];
+
+pub fn public_empty_entry_allows(number: u32) -> bool {
+    let mut lo: usize = 0;
+    let mut hi = PUBLIC_EMPTY_ENTRY.len() / 2;
+    while lo < hi
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2;
+        if number < PUBLIC_EMPTY_ENTRY[mid * 2] {
+            hi = mid;
+        } else if number > PUBLIC_EMPTY_ENTRY[mid * 2 + 1] {
+            lo = mid + 1;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn allows(number: u32, contract: bool) -> bool {
     let mut lo: usize = 0;
     let mut hi = CALLS.len() / 3;

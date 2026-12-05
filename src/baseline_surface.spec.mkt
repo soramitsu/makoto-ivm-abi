@@ -5,3 +5,7 @@ pub fn allows(number: u32, contract: bool) -> bool;
 /// Authenticate the original baseline ABI descriptor, gas schedule and framed HostProfile
 /// descriptor against the release. Return the domain-separated runtime definition identity.
 pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
+
+/// Admission of one transitively reachable syscall to a public, non-ZK Kotoage entry that
+/// signs complete and empty access hints. Unknown numbers and private input operations fail.
+pub fn public_empty_entry_allows(number: u32) -> bool;
