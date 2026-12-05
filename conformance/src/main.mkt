@@ -226,6 +226,27 @@ fn run(op: u8) -> bool
     uses io
 {
     let p = profile(byte());
+    if op == 8 {
+        let mut id: usize = 0;
+        while id < 65536
+            decreases 65536 - id
+        {
+            let expected = byte();
+            let kind = pointer_abi::from_id(id as u16);
+            match kind {
+                Some(k) => {
+                    if expected == 0 || pointer_abi::type_id(k) != id as u16 || pointer_abi::allowed(p, k) != (expected == 2) {
+                        return false;
+                    }
+                }
+                None => {
+                    if expected != 0 { return false; }
+                }
+            }
+            id += 1;
+        }
+        return true;
+    }
     if op == 6 {
         let end = size();
         if end > 131072 { return false; }

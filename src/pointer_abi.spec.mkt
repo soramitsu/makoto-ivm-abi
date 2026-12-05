@@ -27,9 +27,19 @@ pub struct View {
     pub start: usize,
     pub length: usize,
 }
+/// Unauthenticated fields in the seven-byte V1 header. Each host call applies its
+/// own type, ownership and gas checks before authenticating the exact envelope.
+#[derive(Copy)]
+pub struct Header {
+    pub raw_type: u16,
+    pub length: usize,
+}
 pub fn type_id(kind: Kind) -> u16;
 pub fn from_id(id: u16) -> Option<Kind>;
 pub fn allowed(profile: Profile, kind: Kind) -> bool;
+/// Read the seven-byte header at start within [start, end). Its declared payload
+/// length may exceed this range. The returned raw ID can be unassigned.
+pub fn read_header(bytes: &[u8], start: usize, end: usize) -> Option<Header>;
 /// Validate the V1 TLV framing and payload digest; returns a range into the supplied bytes.
 pub fn open(bytes: &[u8], used: usize) -> Option<View>;
 /// Validate exactly [start, end) inside a larger immutable image and return its absolute payload range.

@@ -19,6 +19,8 @@ Each profile checks its own 32-byte ABI descriptor hash. Both layouts cap bytes 
 
 `pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `open_range` checks an exact nested envelope and returns its absolute payload offset in the original image. `encode` writes the big-endian type ID, version, big-endian payload length, exact bytes and marked Iroha digest. The package recognizes all 18 production pointer types. `allowed` applies the independently selected host profile. The generic carrier admits only `NoritoBytes`. The other named profiles allow the complete production pointer table. Pointee-specific decoding and VM memory access belong to the consuming host.
 
+`read_header` reads the seven-byte V1 header inside a caller-specified range. It returns the raw type ID and declared payload length for gas quotation. The VM checks the pointer's ownership, the type required by the call and the declared extent. It then reserves gas and authenticates the complete envelope. A valid header can precede a malformed or truncated payload.
+
 ## Verification
 
 The package depends on Makoto's `byteorder` and `iroha_crypto` packages. Supply a compiled `ivm_abi` rlib from the Iroha source revision to run the Rust differential.
@@ -29,6 +31,8 @@ python3 conformance/compare.py --kamotsu "$(command -v kamotsu)" --ivm-abi-rlib 
 ```
 
 The reference program invokes the stock encoders, profile-selected header parser, separate baseline admission routines, pointer codec and policy check. The corpus covers unknown and wrong-profile hashes, refusal order, truncated and oversized artifacts, vector and cycle boundaries, every pointer kind, digest mutation, reserved IDs, inconsistent lengths and trailing data.
+
+For baseline pointers, the comparison checks lookup and policy for all 65,536 wire IDs and tests each assigned kind with a valid envelope, a changed payload and a wrong version. The IVM package's host differential exercises the separately metered guest memory boundary.
 
 ## License
 

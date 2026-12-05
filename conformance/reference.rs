@@ -81,7 +81,8 @@ impl Cases {
         self.len(data.len());
         self.bytes.extend(data);
         match pointer_abi::validate_tlv_bytes(data) {
-            Err(_) => self.bytes.push(0),
+            Err(VMError::Trap(VmTrap::NoritoInvalid)) => self.bytes.push(0),
+            Err(other) => panic!("unmapped Rust pointer envelope failure: {other:?}"),
             Ok(t) => {
                 self.bytes.extend([
                     1,
@@ -192,6 +193,14 @@ fn main() {
             let payload = vec![kind as u8; (kind as usize * 67) % 521];
             let wire = pointer_abi::encode_tlv(kind, &payload).unwrap();
             c.pointer(id, p, &wire);
+            if id == 0 {
+                let mut bad = wire;
+                bad[7] ^= 1;
+                c.pointer(id, p, &bad);
+                bad[7] ^= 1;
+                bad[2] = 2;
+                c.pointer(id, p, &bad);
+            }
         }
         for n in [0, 1, 127, 128, 129, 511, 1024, 4096] {
             let original = pointer_abi::encode_tlv(PointerType::NoritoBytes, &vec![42; n]).unwrap();
@@ -268,6 +277,15 @@ fn main() {
         c.bytes.push(u8::from(contract) | (u8::from(generic) << 1));
     }
     eprintln!("{end} baseline syscall numbers checked in contract and generic mode");
+    c.start(8, 0);
+    for id in 0..=u16::MAX {
+        let kind = PointerType::from_u16(id);
+        c.bytes.push(kind.map_or(0, |kind| {
+            assert_eq!(id, kind as u16);
+            1 + u8::from(pointer_abi::is_type_allowed_for_policy(policy, kind))
+        }));
+    }
+    eprintln!("65536 pointer IDs checked against baseline type lookup and policy");
     eprintln!("{} original Rust IVM ABI cases", c.count);
     io::stdout().lock().write_all(&c.bytes).unwrap();
 }
