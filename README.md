@@ -40,3 +40,15 @@ Apache License 2.0.
 `baseline_surface::allows(number, contract)` selects from the 243 registered ABI v1 syscall numbers and applies the additional contract-less program restrictions. `baseline_surface::authenticate(abi, gas, host)` checks the original baseline ABI, gas schedule and framed host descriptor. It returns the host definition ID bound by the runtime selection. Host execution, permissions and metering still require their respective handlers.
 
 The Rust comparison exercises all 66,092 syscall numbers through the last assigned number and its first gap for both program types. Pass `--baseline-descriptors <iroha>/crates/ivm/tests/fixtures/baseline_v1/descriptors` to `conformance/compare.py` to check the three original descriptors and a one-byte change to each.
+
+The [host inventory](src/baseline_surface.spec.mkt) lists every call, operand,
+policy, metering rule and Makoto dispatch status. Compare its stock columns
+using the same checkout as the selected `ivm` library.
+
+```sh
+python3 conformance/compare_host_registry.py --iroha "$IROHA_TREE" --ivm-rlib "$IVM_RLIB"
+```
+
+When a handler becomes reachable, update the reviewed execution set in the
+comparison and regenerate with `--write`. Check the dispatch bounds in the
+specification alongside the generated rows.
