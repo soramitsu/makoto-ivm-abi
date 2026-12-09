@@ -42,13 +42,16 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // fields and rejects an empty list. All have finite workspace and defer wider schemas.
 // STATE_GET, STATE_SET and STATE_DEL also run on two to eight declared scalar
 // states opened by the owner (ivm state_slots); maps and nested calls do not.
+// CONTRACT_ABORT runs in deployed entries. Admitted interfaces declare no error
+// types, so a funded call with a canonical descriptor traps NoritoInvalid as
+// CoreHost does (ivm baseline_host::contract_abort).
 // See ivm contract_run and baseline_host for additional bounds.
 //
 // 243 contract numbers, 212 also generic.
 //
 // | Family | Registered | Run | Admit only |
 // | --- | ---: | ---: | ---: |
-// | Control | 5 | 2 | 3 |
+// | Control | 5 | 3 | 2 |
 // | Accounts and domains | 11 | 1 | 10 |
 // | Assets | 13 | 0 | 13 |
 // | Permissions | 8 | 0 | 8 |
@@ -71,7 +74,7 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // | Quantity | 17 | 17 | 0 |
 // | Asset controls | 14 | 0 | 14 |
 // | Recovery | 4 | 0 | 4 |
-// | Total | 243 | 126 | 117 |
+// | Total | 243 | 127 | 116 |
 //
 // | Number | Name | Family | Policy | Makoto | Arguments | Gas |
 // | --- | --- | --- | --- | --- | --- | --- |
@@ -79,7 +82,7 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // | 0x1 | EXIT | Control | CG | run | `r10=status:u64` | Reserved / InputOutputBounded / ByteLinear / HostByte / 0 |
 // | 0x2 | ABORT | Control | CG | run | `-` | Reserved / InputOutputBounded / ByteLinear / HostByte / 0 |
 // | 0x3 | DEBUG_LOG | Control | CG | admit | `r10=&Json` | Reserved / InputOutputBounded / ByteLinear / HostByte / 0 |
-// | 0x4 | CONTRACT_ABORT | Control | CG | admit | `r10=&NoritoBytes(ContractErrorTypeDescriptor), r11=code:u32, r12=0, r13=0, r14=0, r15=0` | Reserved / InputOutputBounded / ByteLinear / HostByte / 0 |
+// | 0x4 | CONTRACT_ABORT | Control | CG | run | `r10=&NoritoBytes(ContractErrorTypeDescriptor), r11=code:u32, r12=0, r13=0, r14=0, r15=0` | Reserved / InputOutputBounded / ByteLinear / HostByte / 0 |
 // | 0x10 | REGISTER_DOMAIN | Accounts and domains | CG | admit | `r10=&DomainId` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x11 | UNREGISTER_DOMAIN | Accounts and domains | CG | admit | `r10=&DomainId` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x12 | TRANSFER_DOMAIN | Accounts and domains | CG | admit | `r10=&DomainId, r11=&AccountId(to)` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
