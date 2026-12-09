@@ -40,8 +40,10 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // leaves. VALUE_TO_STRING uses those scalar kinds. VALUE_ENCODE also records Json, Blob and
 // Single Ed25519 AccountId leaves. DECODE_ARGUMENT_RECORD opens one to sixteen Boolean
 // fields and rejects an empty list. All have finite workspace and defer wider schemas.
-// STATE_GET, STATE_SET and STATE_DEL also run on two to eight declared scalar
-// states opened by the owner (ivm state_slots); maps and nested calls do not.
+// STATE_GET, STATE_SET, STATE_DEL, STATE_HAS, STATE_LEN and STATE_COUNT also
+// run on two to eight declared scalar states opened by the owner (ivm
+// state_slots, COUNT with a bound text-prefix inventory); maps, SCAN and
+// nested calls do not.
 // CONTRACT_ABORT runs in deployed entries. Admitted interfaces declare no error
 // types, so a funded call with a canonical descriptor traps NoritoInvalid as
 // CoreHost does (ivm baseline_host::contract_abort).
