@@ -37,8 +37,9 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // JSON_GET_NFT_ID defers punycode labels for full IDNA validation.
 // JSON account calls need the bound I105 network and a Single Ed25519 controller.
 // JSON_BUILD supports nested containers with Bool, Int, Decimal, Quantity, String and Name
-// leaves. VALUE_ENCODE and VALUE_TO_STRING use those scalar kinds. DECODE_ARGUMENT_RECORD
-// opens one to sixteen Boolean fields. All have finite workspace and defer wider schemas.
+// leaves. VALUE_TO_STRING uses those scalar kinds. VALUE_ENCODE also records Json, Blob and
+// Single Ed25519 AccountId leaves. DECODE_ARGUMENT_RECORD opens one to sixteen Boolean
+// fields and rejects an empty list. All have finite workspace and defer wider schemas.
 // See ivm contract_run and baseline_host for additional bounds.
 //
 // 243 contract numbers, 212 also generic.
