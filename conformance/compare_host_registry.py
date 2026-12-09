@@ -39,8 +39,8 @@ FAMILIES = {
 # Reviewed against ivm baseline_run, baseline_host and contract_run. This is deliberately
 # independent of the upstream registry and must change when a handler reaches dispatch.
 EXECUTED = (
-    "1-2 50-52 5c-5f 77 90 92-9a a4 a8 e0 f0 f5 fc fe "
-    "10020-10025 10027-10028 10031-10033 10037-10038 10051-10052 10100-1011a 10120-10130"
+    "1-2 13 50-52 56-58 5c-5f 77 79-7d 80-83 90 92-9a a4 a8 e0 f0 f5 f9 fc fe "
+    "10020-10028 10031-10033 10037-10038 1004e 10050-10053 10100-1011a 10120-10130 10140-10150 10160-10162 10166-10167"
 )
 
 
@@ -108,6 +108,14 @@ def inventory(lines):
         "(Int, Decimal, Quantity, Bool, String, bytes, Name or Unit, at most 1,024 bytes).",
         "HAS/LEN use a selected scalar original. COUNT needs the complete visible text prefix.",
         "SCAN supports read-only Boolean-key maps with scalar values and both merged positions.",
+        "BUILD_PATH_KEY_NORITO authenticates Boolean keys. REGISTER_ACCOUNT requires explicit",
+        "owner support and a signed wildcard write. It queues up to 32 Single Ed25519 registrations.",
+        "GET_ACCOUNT_BALANCE uses one authenticated global holding and a bound query decision.",
+        "JSON_GET_NFT_ID defers punycode labels for full IDNA validation.",
+        "JSON account calls need the bound I105 network and a Single Ed25519 controller.",
+        "JSON_BUILD supports nested containers with Bool, Int, Decimal, Quantity, String and Name",
+        "leaves. VALUE_ENCODE and VALUE_TO_STRING use those scalar kinds. DECODE_ARGUMENT_RECORD",
+        "opens one to sixteen Boolean fields. All have finite workspace and defer wider schemas.",
         "See ivm contract_run and baseline_host for additional bounds.",
         "",
         f"{len(rows)} contract numbers, {generic_count} also generic.",
