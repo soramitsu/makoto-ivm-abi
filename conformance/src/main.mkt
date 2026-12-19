@@ -96,6 +96,14 @@ fn inspect(p: Profile, used: usize, raw: &mut [u8]) -> bool
         vector_length: 0,
         declares_contract: false,
     };
+    if p != Profile::BaselineAbiV1 {
+        let reported = byte();
+        let declared = program_header::declared(&raw, used);
+        let expected = if reported == 0 { None } else { Some(profile(reported)) };
+        if reported > 3 || declared != expected {
+            return false;
+        }
+    }
     let status = program_header::inspect(p, &raw, used, &mut out);
     let expected = byte();
     if status_id(status) != expected {
@@ -225,22 +233,37 @@ fn release_descriptors(abi: &mut [u8], gas: &mut [u8], host: &mut [u8]) -> bool
 fn run(op: u8) -> bool
     uses io
 {
-    let p = profile(byte());
+    let id = byte();
+    if id > 3 {
+        return false;
+    }
+    let p = profile(id);
     if op == 6 {
         let end = size();
-        if end > 131072 { return false; }
+        if end > 131072 {
+            return false;
+        }
         let mut i: usize = 0;
-        while i < end decreases end - i {
+        while i <= end
+            decreases end + 1 - i
+        {
             let expected = byte();
-            let contract = baseline_surface::allows(i as u32, true);
-            let generic = baseline_surface::allows(i as u32, false);
-            if contract != ((expected & 1) != 0) || generic != ((expected & 2) != 0) { return false; }
+            let number = if i == end { u32::MAX } else { i as u32 };
+            let contract = baseline_surface::allows_for_profile(p, number, true);
+            let generic = baseline_surface::allows_for_profile(p, number, false);
+            if contract != ((expected & 1) != 0) || generic != ((expected & 2) != 0) {
+                return false;
+            }
             i += 1;
         }
-        return !baseline_surface::allows(u32::MAX, false);
+        return true;
     }
     if op == 7 {
-        let ok = release_descriptors(&mut scratch_bytes(131466), &mut scratch_bytes(9255), &mut scratch_bytes(114));
+        let ok = release_descriptors(
+            &mut scratch_bytes(131466),
+            &mut scratch_bytes(9255),
+            &mut scratch_bytes(114),
+        );
         return ok;
     }
     if op == 1 {
@@ -302,5 +325,5 @@ fn main() -> u8
         ordinal += 1;
         next = read_byte();
     }
-    if next == None { 0 } else { 2 }
+    if next == None && ordinal > 0 { 0 } else { 2 }
 }

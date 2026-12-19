@@ -1,4 +1,6 @@
 /// Host profile resolved from authenticated execution context before reading any artifact bytes.
+/// Rust a1fce15b31 selects only the three C10 profiles in specs/runtime/ivm_host_profiles.md.
+/// BaselineAbiV1 is retained solely for explicit replay of the earlier 49-byte layout.
 pub enum Profile {
     BaselineAbiV1,
     C10AbiV1,
@@ -32,8 +34,18 @@ pub struct Header {
     pub vector_length: u8,
     pub declares_contract: bool,
 }
+/// Exact ABI V1 descriptor hashes from specs/ivm_header.md, independent of the gas schedule.
 pub fn abi_hash(profile: Profile) -> [u8; 32];
+/// Resolve a current descriptor hash, excluding the archived baseline and all stale hashes.
+pub fn of_abi_hash(hash: [u8; 32]) -> Option<Profile>;
+/// Offline inspection reads only bytes [16,48) of a complete fixed header. As with
+/// IvmProfileId::declared, even bad magic can carry a declaration. Never use this to
+/// authorize execution. The caller of inspect must select its own trusted profile.
+pub fn declared(bytes: &[u8], used: usize) -> Option<Profile>;
 /// Inspect the initialized prefix and fill out only after the profile accepts its fixed header.
+/// C10 checks length and magic, version 1.1, the sole feature bit (ZK), ABI version
+/// one, nonzero trace bound iff ZK, exact selected hash, then the 1 MiB suffix limit.
+/// The bound occupies [7,15) little-endian. A shifted 49-byte layout is never retried.
 /// A contract-interface marker identifies the next section; section and code validity require separate checks.
 pub fn inspect(profile: Profile, bytes: &[u8], used: usize, out: &mut Header) -> Status;
 /// Encode metadata in the selected engine's layout. Rust emits zero hash bytes for an unsupported ABI version.

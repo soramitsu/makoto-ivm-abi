@@ -37,108 +37,136 @@ pub fn abi_hash(profile: Profile) -> [u8; 32] {
             167,
         ],
         Profile::C10AbiV1 => [
-            189,
-            213,
-            24,
-            143,
-            186,
-            40,
-            246,
-            100,
-            164,
-            198,
-            114,
-            116,
-            105,
-            52,
-            69,
-            14,
-            241,
-            170,
-            74,
-            46,
-            83,
-            254,
-            63,
-            58,
-            84,
-            51,
-            234,
-            15,
-            247,
-            61,
-            216,
-            73,
+            0x53,
+            0x70,
+            0x4f,
+            0x53,
+            0xd8,
+            0xca,
+            0x5e,
+            0xef,
+            0x21,
+            0x07,
+            0x7f,
+            0x3f,
+            0x67,
+            0x8b,
+            0x89,
+            0xdc,
+            0xd3,
+            0xd2,
+            0x48,
+            0xa7,
+            0xad,
+            0x25,
+            0xeb,
+            0x5e,
+            0x33,
+            0x51,
+            0x47,
+            0x43,
+            0xdc,
+            0xd7,
+            0x2c,
+            0xa5,
         ],
         Profile::C10RuntimeLifecycle => [
-            118,
-            240,
-            87,
-            242,
-            90,
-            59,
-            169,
-            161,
-            82,
-            93,
-            201,
-            176,
-            102,
-            222,
-            115,
-            201,
-            130,
-            244,
-            156,
-            47,
-            253,
-            129,
-            128,
-            230,
-            93,
-            218,
-            238,
-            182,
-            77,
-            53,
-            21,
-            175,
+            0xcc,
+            0x25,
+            0xd2,
+            0x00,
+            0x37,
+            0x69,
+            0x74,
+            0x6e,
+            0xf7,
+            0x96,
+            0x8a,
+            0xc4,
+            0x45,
+            0x6a,
+            0x89,
+            0x53,
+            0xcc,
+            0x65,
+            0x47,
+            0x30,
+            0x77,
+            0xbe,
+            0x37,
+            0x8b,
+            0x08,
+            0xda,
+            0xf4,
+            0x5d,
+            0x97,
+            0xfd,
+            0x69,
+            0x6d,
         ],
         Profile::C10GenericCarrier => [
-            56,
-            136,
-            156,
-            233,
-            7,
-            212,
-            177,
-            71,
-            56,
-            51,
-            14,
-            64,
-            187,
-            231,
-            212,
-            233,
-            211,
-            221,
-            206,
-            149,
-            183,
-            134,
-            156,
-            160,
-            187,
-            91,
-            101,
-            218,
-            65,
-            14,
-            64,
-            35,
+            0x1f,
+            0x35,
+            0x1d,
+            0x65,
+            0x30,
+            0xe7,
+            0xae,
+            0x18,
+            0xc7,
+            0x9f,
+            0x00,
+            0x0a,
+            0x67,
+            0x75,
+            0x39,
+            0xd0,
+            0x81,
+            0xb3,
+            0x65,
+            0xd9,
+            0xd7,
+            0x33,
+            0x12,
+            0x2b,
+            0x12,
+            0x83,
+            0xf8,
+            0x9f,
+            0x65,
+            0x7f,
+            0x8f,
+            0x47,
         ],
     }
+}
+
+pub fn of_abi_hash(hash: [u8; 32]) -> Option<Profile> {
+    if hash == abi_hash(Profile::C10AbiV1) {
+        return Some(Profile::C10AbiV1);
+    }
+    if hash == abi_hash(Profile::C10RuntimeLifecycle) {
+        return Some(Profile::C10RuntimeLifecycle);
+    }
+    if hash == abi_hash(Profile::C10GenericCarrier) {
+        return Some(Profile::C10GenericCarrier);
+    }
+    None
+}
+
+pub fn declared(bytes: &[u8], used: usize) -> Option<Profile> {
+    if used < 48 || used > bytes.len() {
+        return None;
+    }
+    let mut hash = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        hash[i] = bytes[16 + i];
+        i += 1;
+    }
+    of_abi_hash(hash)
 }
 
 fn prefix_policy(metadata: Metadata, vector_length: u8, baseline: bool) -> Status {
@@ -299,4 +327,28 @@ fn baseline_budget_is_a_separate_check() {
     assert header == Status::Valid && h.declares_contract && admission == Status::MissingMaxCycles;
     let bad = inspect(Profile::C10AbiV1, &bytes, 53, &mut h);
     assert bad != Status::Valid && h.header_len == 49;
+}
+
+#[test]
+fn only_current_profiles_resolve_and_a_declaration_does_not_admit() {
+    let m = Metadata { major: 1, minor: 1, mode: 0, cycles: 0, abi_version: 1 };
+    let mut bytes = [0u8; 52];
+    let n = encode(Profile::C10AbiV1, m, 0, &mut bytes);
+    assert n == Some(48) && bytes[15] == 1 && bytes[16] == 0x53 && bytes[47] == 0xa5;
+    let truncated = declared(&bytes, 47);
+    let beyond = declared(&bytes, 53);
+    let archived = of_abi_hash(abi_hash(Profile::BaselineAbiV1));
+    assert truncated == None && beyond == None && archived == None;
+    let mut h = Header { metadata: m, header_len: 0, vector_length: 0, declares_contract: false };
+    let other = inspect(Profile::C10RuntimeLifecycle, &bytes, 48, &mut h);
+    assert other == Status::ArtifactAbiHashMismatch && h.header_len == 0;
+    bytes[6] = 2;
+    let reported = declared(&bytes, 48);
+    let invalid = inspect(Profile::C10AbiV1, &bytes, 48, &mut h);
+    assert reported == Some(Profile::C10AbiV1) && invalid == Status::UnsupportedProgramFeatureBits;
+    bytes[6] = 0;
+    bytes[16] ^= 1;
+    let unknown = declared(&bytes, 48);
+    let stale = inspect(Profile::C10AbiV1, &bytes, 48, &mut h);
+    assert unknown == None && stale == Status::ArtifactAbiHashMismatch;
 }

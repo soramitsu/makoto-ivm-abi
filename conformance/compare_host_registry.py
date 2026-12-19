@@ -7,7 +7,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 SPEC = HERE.parent / "src/baseline_surface.spec.mkt"
-MARKER = "// ABI v1 host inventory\n"
+MARKER = "// Generated ABI v1 declaration and metering table\n"
 
 # Keep reviewed execution coverage separate from Rust admission. Explicit ranges ensure
 # a new allocation requires classification even when it occupies a formerly empty hole.
@@ -39,7 +39,7 @@ FAMILIES = {
 # Reviewed against ivm baseline_run, baseline_host and contract_run. This is deliberately
 # independent of the upstream registry and must change when a handler reaches dispatch.
 EXECUTED = (
-    "1-2 13 50-52 56-58 5c-5f 77 79-7d 80-83 90 92-9a a4 a8 e0 f0 f5 f9 fc fe "
+    "1-2 4 13 50-52 56-58 5c-5f 77 79-7d 80-83 90 92-9a a4 a8 e0 f0 f5 f9 fc fe "
     "10020-10028 10031-10033 10037-10038 1004e 10050-10053 10100-1011a 10120-10130 10140-10150 10160-10162 10166-10167"
 )
 
@@ -84,40 +84,6 @@ def inventory(lines):
     print(f"{len(rows)} contract, {generic_count} generic, {len(implemented)} executing, "
           f"{len(rows) - len(implemented)} admission only")
     body = [
-        "The ABI number policy permits C (contract) and, where marked G, generic programs.",
-        "Each invocation still needs a valid artifact, access classification, context and funding.",
-        "Arguments follow the stock syscall declarations. & denotes a pointer, ? an optional",
-        "operand and - an empty argument list. The gas column gives the exact registry selectors",
-        "for debit lifecycle, quote strategy, preparation formula, schedule parameter family and",
-        "minimum reserve. Resolve them against the authenticated gas schedule and actual operands.",
-        "The minimum alone cannot price a call. Reserved debits the quote before execution and",
-        "refunds unused gas on success. ReserveAvailable takes the remaining balance subject to",
-        "the call minimum. Staged numeric calls debit validation, arithmetic and publication as",
-        "they proceed. AllocationExtent rounds to ABI words. GrowHeapPages charges per page.",
-        "ByteLinear uses the call-specific operand and output extents. ConservativeEnvelope",
-        "uses the configured input and output multipliers. LedgerQueryV1 prices query work",
-        "and emitted results. StateCount charges 16 plus the prefix frame and one plus physical",
-        "UTF-8 bytes per examined position. StateScan also charges schema, namespace, cursor",
-        "and output frame bytes. The framed gas descriptor fixes the rates and hard bounds.",
-        "",
-        "Makoto run means a handler is reachable in ivm baseline_run within its documented bounds.",
-        "admit means number admission only. The status is a reviewed dispatch inventory, independent",
-        "of the stock comparison. It covers VM handlers, not peer admission or a validator capability.",
-        "In particular COMMIT_OUTPUT is generic here, authority uses a bound Ed25519 key, deployed",
-        "identity requires its context, and scalar GET/SET/DEL require a bound nominal record",
-        "(Int, Decimal, Quantity, Bool, String, bytes, Name or Unit, at most 1,024 bytes).",
-        "HAS/LEN use a selected scalar original. COUNT needs the complete visible text prefix.",
-        "SCAN supports read-only Boolean-key maps with scalar values and both merged positions.",
-        "BUILD_PATH_KEY_NORITO authenticates Boolean keys. REGISTER_ACCOUNT requires explicit",
-        "owner support and a signed wildcard write. It queues up to 32 Single Ed25519 registrations.",
-        "GET_ACCOUNT_BALANCE uses one authenticated global holding and a bound query decision.",
-        "JSON_GET_NFT_ID defers punycode labels for full IDNA validation.",
-        "JSON account calls need the bound I105 network and a Single Ed25519 controller.",
-        "JSON_BUILD supports nested containers with Bool, Int, Decimal, Quantity, String and Name",
-        "leaves. VALUE_ENCODE and VALUE_TO_STRING use those scalar kinds. DECODE_ARGUMENT_RECORD",
-        "opens one to sixteen Boolean fields. All have finite workspace and defer wider schemas.",
-        "See ivm contract_run and baseline_host for additional bounds.",
-        "",
         f"{len(rows)} contract numbers, {generic_count} also generic.",
         "",
         "| Family | Registered | Run | Admit only |",
@@ -147,6 +113,8 @@ def main():
                        env=env, check=True)
         listing = subprocess.check_output([binary], text=True).splitlines()
     original = SPEC.read_text()
+    if original.count(MARKER) != 1:
+        raise ValueError("Expected exactly one generated table marker")
     prefix = original.split(MARKER)[0].rstrip()
     updated = prefix + "\n\n" + inventory(listing)
     if args.write:

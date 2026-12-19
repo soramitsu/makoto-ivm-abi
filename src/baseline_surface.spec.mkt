@@ -1,12 +1,24 @@
+use program_header::Profile;
+
 /// Check baseline ABI v1 syscall number admission for a contract or a generic program.
 /// Issuing the call still requires its metered execution handler and host authority.
 pub fn allows(number: u32, contract: bool) -> bool;
+
+/// Syscall number policy only, independent of artifact shape or caller capability.
+/// The ordinary and lifecycle C10 policies share the ABI V1 table and generic denylist.
+/// The generic carrier allows only STATE_GET/SET/DEL, INPUT_PUBLISH_TLV and ALLOC.
+/// This is Rust syscalls::is_syscall_allowed for contract=true and its generic-program
+/// check otherwise. Carrier artifact admission separately forbids contracts.
+pub fn allows_for_profile(profile: Profile, number: u32, contract: bool) -> bool;
 
 /// Authenticate the original baseline ABI descriptor, gas schedule and framed HostProfile
 /// descriptor against the release. Return the domain-separated runtime definition identity.
 pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 
 // ABI v1 host inventory
+// Rust a1fce15b31 supplies the ordinary C10 declarations and metering selectors.
+// The run column records only the existing Makoto baseline handler coverage.
+// Running the same numbers in the C10 engine requires a separate comparison.
 // The ABI number policy permits C (contract) and, where marked G, generic programs.
 // Each invocation still needs a valid artifact, access classification, context and funding.
 // Arguments follow the stock syscall declarations. & denotes a pointer, ? an optional
@@ -50,7 +62,8 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // types, so a funded call with a canonical descriptor traps NoritoInvalid as
 // CoreHost does (ivm baseline_host::contract_abort).
 // See ivm contract_run and baseline_host for additional bounds.
-//
+
+// Generated ABI v1 declaration and metering table
 // 243 contract numbers, 212 also generic.
 //
 // | Family | Registered | Run | Admit only |
@@ -310,7 +323,7 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
 // | 0x10200 | SET_ASSET_TRANSFER_AVAILABILITY | Asset controls | CG | admit | `r10=&AccountId, r11=&AssetDefinitionId, r12=expected_revision:u64, r13=availability_flags:u64 (bit 0 incoming, bit 1 outgoing; reserved bits zero), r14=&Option<string>` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x10201 | SET_ASSET_TRANSFER_DAILY_LIMIT | Asset controls | CG | admit | `r10=&AccountId, r11=&AssetDefinitionId, r12=&Option<Quantity>` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x10202 | SET_ASSET_HOLDING_LIMIT | Asset controls | CG | admit | `r10=&AccountId, r11=&AssetDefinitionId, r12=&Option<Quantity>` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
-// | 0x10210 | ACCOUNT_RECOVERY_PROPOSE | Recovery | CG | admit | `r10=&Blob(alias), r11=&AccountId(replacement), r12=request_generation` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
+// | 0x10210 | ACCOUNT_RECOVERY_PROPOSE | Recovery | CG | admit | `r10=&Blob(alias), r11=&NoritoBytes(AccountController), r12=request_generation` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x10211 | ACCOUNT_RECOVERY_APPROVE | Recovery | CG | admit | `r10=&Blob(alias), r11=request_generation` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x10212 | ACCOUNT_RECOVERY_CANCEL | Recovery | CG | admit | `r10=&Blob(alias), r11=request_generation` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |
 // | 0x10213 | ACCOUNT_RECOVERY_FINALIZE | Recovery | CG | admit | `r10=&Blob(alias), r11=request_generation` | Reserved / InputOutputBounded / ConservativeEnvelope / Conservative / 4096 |

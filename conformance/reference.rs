@@ -1,13 +1,34 @@
 //! Original Rust IVM ABI operations provide both the inputs and expected acceptance classes.
 use ivm_abi::{
-    IvmProfileId, VMError, VmTrap, baseline,
+    IvmProfileId, VMError, VmTrap,
     metadata::ProgramMetadata,
     pointer_abi::{self, PointerType},
 };
-use std::{
-    io::{self, Write},
-    num::NonZeroU64,
-};
+use std::io::{self, Write};
+#[cfg(legacy_baseline)]
+use {ivm_abi::baseline, std::num::NonZeroU64};
+
+#[cfg(legacy_baseline)]
+fn profile_id(p: IvmProfileId) -> u8 {
+    assert_eq!(p, IvmProfileId::BASELINE_ABI_V1);
+    0
+}
+
+#[cfg(not(legacy_baseline))]
+fn profile_id(p: IvmProfileId) -> u8 {
+    match p {
+        IvmProfileId::C10_ABI_V1 => 1,
+        IvmProfileId::C10_RUNTIME_LIFECYCLE => 2,
+        IvmProfileId::C10_GENERIC_CARRIER => 3,
+    }
+}
+
+fn encoded(m: &ProgramMetadata, p: IvmProfileId, _vector: u8) -> Vec<u8> {
+    #[cfg(legacy_baseline)]
+    return m.encode_for_profile(p, _vector);
+    #[cfg(not(legacy_baseline))]
+    return m.encode_for_profile(p);
+}
 
 fn meta(v: &ProgramMetadata) -> Vec<u8> {
     let mut b = vec![v.version_major, v.version_minor, v.mode, v.abi_version];
@@ -20,6 +41,7 @@ fn err(e: VMError) -> u8 {
         VMError::Trap(VmTrap::UnsupportedProgramVersion { .. }) => 2,
         VMError::Trap(VmTrap::UnsupportedProgramFeatureBits { .. }) => 3,
         VMError::Trap(VmTrap::UnsupportedProgramAbiVersion { .. }) => 4,
+        #[cfg(legacy_baseline)]
         VMError::Trap(VmTrap::ProgramVectorLengthTooLarge { .. }) => 5,
         VMError::Trap(VmTrap::MissingMaxCycles) => 6,
         VMError::Trap(VmTrap::MaxCyclesWithoutZk { .. }) => 7,
@@ -30,6 +52,8 @@ fn err(e: VMError) -> u8 {
 struct Cases {
     bytes: Vec<u8>,
     count: usize,
+    valid_headers: usize,
+    refused_headers: usize,
 }
 impl Cases {
     fn start(&mut self, op: u8, profile: u8) {
@@ -47,9 +71,20 @@ impl Cases {
         let prefix = b.len().min(used);
         self.len(prefix);
         self.bytes.extend(&b[..prefix]);
+        #[cfg(not(legacy_baseline))]
+        self.bytes
+            .push(IvmProfileId::declared(&actual).map(profile_id).unwrap_or(0));
         match ProgramMetadata::parse_header_for_profile(&actual, p) {
-            Err(e) => self.bytes.push(err(e)),
+            Err(e) => {
+                self.refused_headers += 1;
+                self.bytes.push(err(e));
+            }
             Ok(h) => {
+                self.valid_headers += 1;
+                #[cfg(legacy_baseline)]
+                let vector = h.vector_length();
+                #[cfg(not(legacy_baseline))]
+                let vector = 0;
                 let len = h.header_len();
                 let m = ProgramMetadata {
                     version_major: actual[4],
@@ -61,7 +96,7 @@ impl Cases {
                 self.bytes.extend([
                     0,
                     len as u8,
-                    h.vector_length(),
+                    vector,
                     u8::from(h.declares_contract_interface()),
                 ]);
                 self.bytes.extend(meta(&m));
@@ -69,7 +104,7 @@ impl Cases {
         }
     }
     fn encode(&mut self, id: u8, p: IvmProfileId, m: &ProgramMetadata, vector: u8) -> Vec<u8> {
-        let b = m.encode_for_profile(p, vector);
+        let b = encoded(m, p, vector);
         self.start(2, id);
         self.bytes.extend(meta(m));
         self.bytes.extend([vector, b.len() as u8]);
@@ -95,6 +130,7 @@ impl Cases {
             }
         }
     }
+    #[cfg(legacy_baseline)]
     fn baseline_policy(&mut self, m: &ProgramMetadata, vector: u8) {
         self.start(4, 0);
         self.bytes.extend(meta(m));
@@ -115,23 +151,24 @@ impl Cases {
     }
 }
 fn main() {
-    let profiles = [
-        IvmProfileId::BASELINE_ABI_V1,
-        IvmProfileId::C10_ABI_V1,
-        IvmProfileId::C10_RUNTIME_LIFECYCLE,
-        IvmProfileId::C10_GENERIC_CARRIER,
-    ];
+    #[cfg(legacy_baseline)]
+    let profiles = [IvmProfileId::BASELINE_ABI_V1];
+    #[cfg(not(legacy_baseline))]
+    let profiles = IvmProfileId::IMPLEMENTED;
     let mut c = Cases {
         bytes: vec![],
         count: 0,
+        valid_headers: 0,
+        refused_headers: 0,
     };
-    for (id, &p) in profiles.iter().enumerate() {
-        let id = id as u8;
+    for p in profiles {
+        let id = profile_id(p);
         for (major, minor, mode, cycles, abi, vector) in [
             (1, 1, 0, 0, 1, 0),
             (1, 1, 0, 1, 1, 0),
             (1, 1, 1, 0, 1, 0),
             (1, 1, 1, 55, 1, 0),
+            (1, 1, 1, u64::MAX, 1, 0),
             (1, 1, 2, 0, 1, 64),
             (1, 1, 3, u64::MAX, 1, 64),
             (1, 1, 0, 0, 1, 65),
@@ -152,20 +189,39 @@ fn main() {
             };
             let mut raw = c.encode(id, p, &m, vector);
             c.header(id, p, &raw, raw.len());
-            if id == 0 {
-                c.baseline_policy(&m, vector);
-            }
+            #[cfg(legacy_baseline)]
+            c.baseline_policy(&m, vector);
             let tail = raw.len() - 1;
             raw[tail] ^= 1;
             c.header(id, p, &raw, raw.len());
         }
         let m = ProgramMetadata::default_for(1, 1, 1);
-        let raw = m.encode_for_profile(p, 0);
+        let raw = encoded(&m, p, 0);
+        #[cfg(not(legacy_baseline))]
+        {
+            let mut shifted = raw.clone();
+            shifted.insert(7, 0);
+            c.header(id, p, &shifted, shifted.len());
+            // Previous C10 hashes and the legacy baseline must never select a current profile.
+            for stale in [
+                "bdd5188fba28f664a4c672746934450ef1aa4a2e53fe3f3a5433ea0ff73dd849",
+                "76f057f25a3ba9a1525dc9b066de73c982f49c2ffd8180e65ddaeeb64d3515af",
+                "38889ce907d4b14738330e40bbe7d4e9d3ddce95b7869ca0bb5b65da410e4023",
+                "7531b45dd9d79aabc3a0f64ab30a053af847dfe248078cff839ab2e14e3261a7",
+            ] {
+                let mut header = raw.clone();
+                for (i, b) in header[16..48].iter_mut().enumerate() {
+                    *b = u8::from_str_radix(&stale[2 * i..2 * i + 2], 16).unwrap();
+                }
+                c.header(id, p, &header, 48);
+                c.header(id, p, &header, 48 + 1048577);
+            }
+        }
         for end in 0..raw.len() {
             c.header(id, p, &raw, end);
         }
         for other in profiles {
-            let bytes = m.encode_for_profile(other, 0);
+            let bytes = encoded(&m, other, 0);
             c.header(id, p, &bytes, bytes.len());
         }
         for marker in [
@@ -214,8 +270,10 @@ fn main() {
     }
     for used in [0, u16::MAX as usize] {
         let data = [0; 39];
-        c.pointer(0, profiles[0], &data[..used.min(data.len())]);
+        let id = profile_id(profiles[0]);
+        c.pointer(id, profiles[0], &data[..used.min(data.len())]);
     }
+    #[cfg(legacy_baseline)]
     for (cycles, fuel, ceiling) in [
         (0, 1, 1),
         (1, 1, 1),
@@ -259,15 +317,23 @@ fn main() {
         .copied()
         .unwrap()
         + 2;
-    c.start(6, 0);
-    c.len(end as usize);
-    let policy = ivm_abi::SyscallPolicy::AbiV1;
-    for number in 0..end {
-        let contract = ivm_abi::syscalls::is_syscall_allowed(policy, number);
-        let generic = ivm_abi::syscalls::is_generic_program_syscall_allowed(policy, number);
-        c.bytes.push(u8::from(contract) | (u8::from(generic) << 1));
+    for p in profiles {
+        let id = profile_id(p);
+        c.start(6, id);
+        c.len(end as usize);
+        for number in (0..end).chain([u32::MAX]) {
+            let contract = ivm_abi::syscalls::is_syscall_allowed(p.policy(), number);
+            let generic = ivm_abi::syscalls::is_generic_program_syscall_allowed(p.policy(), number);
+            c.bytes.push(u8::from(contract) | (u8::from(generic) << 1));
+        }
     }
-    eprintln!("{end} baseline syscall numbers checked in contract and generic mode");
-    eprintln!("{} original Rust IVM ABI cases", c.count);
+    eprintln!(
+        "{end} syscall numbers plus u32::MAX in contract and generic mode on {} profiles",
+        profiles.len()
+    );
+    eprintln!(
+        "{} original Rust ABI cases including {} accepted and {} refused headers",
+        c.count, c.valid_headers, c.refused_headers
+    );
     io::stdout().lock().write_all(&c.bytes).unwrap();
 }

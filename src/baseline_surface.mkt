@@ -1,5 +1,3 @@
-use program_header::Profile;
-
 // Consecutive syscall numbers with identical availability in a contract-less program.
 // The release differential compares the gaps as well as every assigned number.
 // Each row stores the inclusive first and last number and the generic-program flag.
@@ -280,6 +278,13 @@ pub fn allows(number: u32, contract: bool) -> bool {
     false
 }
 
+pub fn allows_for_profile(profile: Profile, number: u32, contract: bool) -> bool {
+    if profile == Profile::C10GenericCarrier {
+        return (number >= 0x50 && number <= 0x52) || number == 0xe0 || number == 0xf0;
+    }
+    allows(number, contract)
+}
+
 pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]> {
     if abi.len() != 131466 || gas.len() != 9255 || host.len() != 114 {
         return None;
@@ -331,4 +336,13 @@ fn missing_or_truncated_descriptors_are_refused() {
     let short = [0u8; 1];
     let refused = authenticate(&short, &short, &short);
     assert refused == None;
+}
+
+#[test]
+fn carrier_has_a_closed_number_policy() {
+    let ordinary = allows_for_profile(Profile::C10AbiV1, 0x50, false);
+    let lifecycle = allows_for_profile(Profile::C10RuntimeLifecycle, 0x50, true);
+    let carrier = allows_for_profile(Profile::C10GenericCarrier, 0x50, false);
+    let public_input = allows_for_profile(Profile::C10GenericCarrier, 0xf1, false);
+    assert !ordinary && lifecycle && carrier && !public_input;
 }

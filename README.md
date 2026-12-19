@@ -1,54 +1,53 @@
 # IVM ABI for Makoto
 
-This Kamotsu package implements the fixed program-header and pointer-envelope boundaries from Hyperledger Iroha's `ivm_abi` crate. Callers select an Iroha Virtual Machine profile from authenticated execution context before inspecting any program bytes. The ABI version is 1 for all four profiles.
+This Kamotsu package implements fixed program headers, pointer envelopes and syscall number policies for Iroha. The reference for the current vectors is Rust `a1fce15b3107a013076970f0cba0b91b6e4fe681`. See [the header specification](https://github.com/hyperledger-iroha/iroha/blob/a1fce15b3107a013076970f0cba0b91b6e4fe681/specs/ivm_header.md) and [host selection](https://github.com/hyperledger-iroha/iroha/blob/a1fce15b3107a013076970f0cba0b91b6e4fe681/specs/runtime/ivm_host_profiles.md).
 
 ## Program headers
 
-`program_header::inspect` checks the original artifact prefix in the selected profile, returning the first Rust header failure class. On success it reports the metadata, fixed header length, logical vector length and presence of the immediate `CNTR` marker. Contract-section decoding, literal and opcode checks, manifest binding, limits on execution and running instructions have their own admission paths. `encode` emits the selected engine's exact header bytes from metadata.
+Callers select a profile from authenticated execution context. All three current profiles have a 48-byte ABI V1 header, version 1.1. The only mode bit is ZK, and the trace bound is nonzero exactly when that bit is set. The caller supplies gas. The image following the header is limited to 1 MiB.
 
-| Profile | Header | Mode and cycle rules |
-| --- | --- | --- |
-| Baseline ABI V1 | 49 bytes, including a vector length of 0–64 | ZK and VECTOR bits are recognized. The header parser accepts the encoded cycle count. The separate baseline Core policy requires a positive count. |
-| C10 ABI V1 | 48 bytes | The ZK bit requires a nonzero trace bound. A program without ZK has a zero bound. |
-| C10 runtime lifecycle | 48 bytes | The C10 header selects the runtime lifecycle ABI hash. |
-| C10 generic carrier | 48 bytes | The C10 header selects the restricted carrier ABI hash. |
+| Profile | Additional rules |
+| --- | --- |
+| `C10AbiV1` | The ordinary program and contract profile. |
+| `C10RuntimeLifecycle` | The lifecycle profile requires a selected contract with a `CNTR` section. |
+| `C10GenericCarrier` | The carrier host requires a selected raw program without `CNTR` or `DBG1`. |
 
-Each profile checks its own 32-byte ABI descriptor hash. Both layouts cap bytes after the fixed header at 1 MiB. `baseline_header_policy` and `baseline_cycle_limits` expose the separate baseline Core checks. The latter takes cycles, the node ceiling, and fuel, in Rust argument order.
+`program_header::inspect` validates a fixed header under the selected profile and returns the first Rust refusal class. On success it reports the metadata, length and presence of an immediate `CNTR` marker. Section, literal, opcode and execution checks belong to their respective admission and execution paths. `encode` emits the exact fixed header. It ignores the legacy vector-length argument for C10.
 
-## Pointer envelopes
+`program_header::of_abi_hash` recognizes only the three current hashes. `program_header::declared` provides the same lookup for bytes 16 through 47 of an artifact. This offline hint can succeed even if the magic is wrong. Never use it to choose an execution profile or retry a refusal under another profile.
 
-`pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `open_range` checks an exact nested envelope and returns its absolute payload offset in the original image. `encode` writes the big-endian type ID, version, big-endian payload length, exact bytes and marked Iroha digest. The package recognizes all 18 production pointer types. `allowed` applies the independently selected host profile. The generic carrier admits only `NoritoBytes`. The other named profiles allow the complete production pointer table. Pointee-specific decoding and VM memory access belong to the consuming host.
+## Pointer envelopes and syscall policy
+
+`pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `open_range` takes an envelope within a larger immutable image and returns an absolute range. `encode` writes the big-endian type ID, version, big-endian payload length, original payload and marked Iroha digest. `allowed` accepts only `NoritoBytes` in the generic carrier and all 18 production types in the other profiles. Pointee decoding and VM memory checks belong to the consuming host.
+
+`baseline_surface::allows_for_profile` applies the selected syscall number policy. Ordinary and lifecycle programs share the 243 registered numbers and the 31 contract-only restrictions. The generic carrier admits only `STATE_GET`, `STATE_SET`, `STATE_DEL`, `INPUT_PUBLISH_TLV` and `ALLOC`. Artifact shape, invocation capabilities, metering and execution are separate checks.
+
+The [host inventory](src/baseline_surface.spec.mkt) compares Rust's ordinary C10 declarations and metering selectors. Its execution column describes the earlier Makoto baseline engine. C10 execution and validator admission require their own comparisons.
 
 ## Verification
 
-The package depends on Makoto's `byteorder` and `iroha_crypto` packages. Supply a compiled `ivm_abi` rlib from the Iroha source revision to run the Rust differential.
+The [pinned fixture](conformance/abi-a1fce15b31.bin.gz) contains the exact byte stream from [the Rust oracle](conformance/reference.rs). Replay it using the checked native library.
 
 ```sh
-kamotsu test --native
-python3 conformance/compare.py --kamotsu "$(command -v kamotsu)" --ivm-abi-rlib "$IVM_ABI_RLIB"
+"$KAMOTSU" --package . test --native
+python3 conformance/compare.py --kamotsu "$KAMOTSU"
 ```
 
-The reference program invokes the stock encoders, profile-selected header parser, separate baseline admission routines, pointer codec and policy check. The corpus covers unknown and wrong-profile hashes, refusal order, truncated and oversized artifacts, vector and cycle boundaries, every pointer kind, digest mutation, reserved IDs, inconsistent lengths and trailing data.
+To compare freshly generated vectors, use the toolchain that built both Rust libraries. The checker compares the decompressed streams byte for byte and checks the recorded SHA-256. Pass `--write-fixture` to regenerate the compressed file after the native comparison. A new reference requires reviewing the ABI hashes, revision and stream digest in the same change.
+
+```sh
+python3 conformance/compare.py --kamotsu "$KAMOTSU" --ivm-abi-rlib "$IVM_ABI_RLIB"
+python3 conformance/compare_host_registry.py --iroha "$IROHA_TREE" --ivm-rlib "$IVM_RLIB"
+```
+
+The fixture covers 881 Rust cases, including 42 accepted and 399 refused headers. It checks profile discovery, stale and cross-profile hashes, shifted fields, failure precedence, truncation, image and trace bounds, pointer kinds, policy and malformed envelopes. Each profile also checks both contract and generic policies for every number from zero through the first gap after the final assigned number, plus `u32::MAX`. To refresh the declaration table use `--write` on the registry checker. Review handler coverage and the documented bounds separately.
+
+## Archived baseline
+
+The earlier 49-byte `BaselineAbiV1` profile remains available by explicit selection for historical inputs. It encodes a vector length of 0 through 64 and recognizes ZK and VECTOR bits. The header parser accepts the encoded cycle count. The separate `baseline_header_policy` requires a positive budget. `baseline_cycle_limits` takes cycles, the node ceiling and fuel in Rust argument order.
+
+Use `--legacy-baseline` with a compatible archived Rust rlib for the older header and cycle policy. The optional `--baseline-descriptors` argument accepts the archived `crates/ivm/tests/fixtures/baseline_v1/descriptors` directory. It checks the three originals and a one-byte alteration of each through `baseline_surface::authenticate`.
 
 ## License
 
 Apache License 2.0.
-
-
-## Baseline syscall admission
-
-`baseline_surface::allows(number, contract)` selects from the 243 registered ABI v1 syscall numbers and applies the additional contract-less program restrictions. `baseline_surface::authenticate(abi, gas, host)` checks the original baseline ABI, gas schedule and framed host descriptor. It returns the host definition ID bound by the runtime selection. Host execution, permissions and metering still require their respective handlers.
-
-The Rust comparison exercises all 66,092 syscall numbers through the last assigned number and its first gap for both program types. Pass `--baseline-descriptors <iroha>/crates/ivm/tests/fixtures/baseline_v1/descriptors` to `conformance/compare.py` to check the three original descriptors and a one-byte change to each.
-
-The [host inventory](src/baseline_surface.spec.mkt) lists every call, operand,
-policy, metering rule and Makoto dispatch status. Compare its stock columns
-using the same checkout as the selected `ivm` library.
-
-```sh
-python3 conformance/compare_host_registry.py --iroha "$IROHA_TREE" --ivm-rlib "$IVM_RLIB"
-```
-
-When a handler becomes reachable, update the reviewed execution set in the
-comparison and regenerate with `--write`. Check the dispatch bounds in the
-specification alongside the generated rows.
