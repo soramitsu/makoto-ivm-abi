@@ -1,0 +1,121 @@
+use payload::Layout;
+
+const METERING: [u8; 32] = [
+    0x46,
+    0xaa,
+    0x31,
+    0xd8,
+    0x28,
+    0xba,
+    0x8b,
+    0x2d,
+    0xbc,
+    0x61,
+    0x01,
+    0x75,
+    0x55,
+    0xb3,
+    0x68,
+    0x17,
+    0x39,
+    0x8b,
+    0xca,
+    0xed,
+    0x9f,
+    0x41,
+    0x7a,
+    0x54,
+    0xb5,
+    0x55,
+    0xb9,
+    0x27,
+    0xcc,
+    0xe6,
+    0xe4,
+    0xcf,
+];
+
+pub fn identity(host: &[u8]) -> Option<[u8; 32]> {
+    if host.len() != 114 {
+        return None;
+    }
+    let domain = b"iroha:runtime:definition:v1";
+    let mut original = [0u8; 160];
+    let mut at: usize = 0;
+    while at < domain.len()
+        decreases domain.len() - at
+    {
+        original[at] = domain[at];
+        at += 1;
+    }
+    // Zero-terminated domain, definition format 1, HostProfile tag 6, u64 LE frame length.
+    original[at + 1] = 1;
+    original[at + 2] = 6;
+    original[at + 3] = host.len() as u8;
+    let start = at + 11;
+    let mut i: usize = 0;
+    while i < host.len()
+        decreases host.len() - i
+    {
+        original[start + i] = host[i];
+        i += 1;
+    }
+    Some(iroha_hash::hash_prefix(&original, start + host.len()))
+}
+
+pub fn compile(profile: Profile) -> Option<Definition> {
+    if profile == Profile::BaselineAbiV1 {
+        return None;
+    }
+    let schema = [
+        0x9fu8,
+        0x48,
+        0xf9,
+        0x26,
+        0xc4,
+        0x57,
+        0xb5,
+        0xf4,
+        0x04,
+        0x78,
+        0x02,
+        0x53,
+        0x33,
+        0xb7,
+        0xa9,
+        0x53,
+    ];
+    let mut body = [0u8; 74];
+    body[0] = 6;
+    body[4] = 69;
+    body[5] = 2;
+    body[6] = 1;
+    body[8] = 32;
+    body[41] = 32;
+    let abi = program_header::abi_hash(profile);
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        body[9 + i] = abi[i];
+        body[42 + i] = METERING[i];
+        i += 1;
+    }
+    let mut wire = [0u8; 114];
+    let encoded = frame::write_frame(&mut wire, &schema, Layout::Compact, 1, &body, 74);
+    if encoded != Some(114) {
+        return None;
+    }
+    match identity(&wire) {
+        Some(id) => Some(Definition { frame: wire, id: id }),
+        None => None,
+    }
+}
+
+#[test]
+fn only_c10_profiles_share_the_current_schedule() {
+    let archived = compile(Profile::BaselineAbiV1);
+    let ordinary = compile(Profile::C10AbiV1);
+    let carrier = compile(Profile::C10GenericCarrier);
+    assert archived == None && ordinary != None && carrier != None && ordinary != carrier;
+}

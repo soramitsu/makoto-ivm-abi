@@ -1,0 +1,19 @@
+use program_header::Profile;
+
+/// Rust a1fce15b31, runtime::definition::DefinitionDescriptorV1 and
+/// specs/runtime/ivm_host_profiles.md. The compact descriptor is a tagged HostProfile
+/// with ABI version 1, the selected ABI hash and the release gas schedule hash.
+/// A compiled identity does not grant invocation authority or imply validator readiness.
+#[derive(Copy)]
+pub struct Definition {
+    pub frame: [u8; 114],
+    pub id: [u8; 32],
+}
+
+/// Hash the 114-byte original with the zero-terminated runtime definition domain,
+/// format 1, kind 6 and LE64 frame length. The hash alone does not validate a frame.
+pub fn identity(host: &[u8]) -> Option<[u8; 32]>;
+
+/// Generate the canonical descriptor and DefinitionId of the selected C10 profile.
+/// The archived baseline belongs to its own release and cannot be selected here.
+pub fn compile(profile: Profile) -> Option<Definition>;

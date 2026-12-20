@@ -238,6 +238,23 @@ fn run(op: u8) -> bool
         return false;
     }
     let p = profile(id);
+    if op == 8 {
+        let selected = byte();
+        let mut wire = [0u8; 114];
+        let mut expected = [0u8; 32];
+        fill(&mut wire, 114);
+        fill(&mut expected, 32);
+        let candidate = match ivm_host_profile::compile(p) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        return ivm_host_profile::identity(&wire) == Some(expected)
+            && selected <= 1
+            && (candidate.id == expected) == (selected == 1)
+            && (candidate.frame == wire) == (selected == 1);
+    }
     if op == 6 {
         let end = size();
         if end > 131072 {

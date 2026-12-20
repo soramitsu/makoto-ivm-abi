@@ -16,6 +16,8 @@ Callers select a profile from authenticated execution context. All three current
 
 `program_header::of_abi_hash` recognizes only the three current hashes. `program_header::declared` provides the same lookup for bytes 16 through 47 of an artifact. This offline hint can succeed even if the magic is wrong. Never use it to choose an execution profile or retry a refusal under another profile.
 
+`ivm_host_profile::compile` produces the selected 114-byte canonical host descriptor and its runtime DefinitionId. The descriptor pairs the ABI hash with the independently pinned gas schedule hash. The ordinary C10 host has ID `760210315e58ed221f03d578b1dd3bc932eceedba6fd330f59989d6400fb3643`. Compiling this identity confers no permission to advertise the host.
+
 ## Pointer envelopes and syscall policy
 
 `pointer_abi::open` authenticates a canonical V1 pointer envelope and returns the kind and payload range. `open_range` takes an envelope within a larger immutable image and returns an absolute range. `encode` writes the big-endian type ID, version, big-endian payload length, original payload and marked Iroha digest. `allowed` accepts only `NoritoBytes` in the generic carrier and all 18 production types in the other profiles. Pointee decoding and VM memory checks belong to the consuming host.
@@ -36,11 +38,14 @@ python3 conformance/compare.py --kamotsu "$KAMOTSU"
 To compare freshly generated vectors, use the toolchain that built both Rust libraries. The checker compares the decompressed streams byte for byte and checks the recorded SHA-256. Pass `--write-fixture` to regenerate the compressed file after the native comparison. A new reference requires reviewing the ABI hashes, revision and stream digest in the same change.
 
 ```sh
-python3 conformance/compare.py --kamotsu "$KAMOTSU" --ivm-abi-rlib "$IVM_ABI_RLIB"
+python3 conformance/compare.py --kamotsu "$KAMOTSU" --ivm-abi-rlib "$IVM_ABI_RLIB" \
+    --ivm-rlib "$IVM_RLIB" --rust-model-lib "$RUST_MODEL_RLIB"
 python3 conformance/compare_host_registry.py --iroha "$IROHA_TREE" --ivm-rlib "$IVM_RLIB"
 ```
 
-The fixture covers 881 Rust cases, including 42 accepted and 399 refused headers. It checks profile discovery, stale and cross-profile hashes, shifted fields, failure precedence, truncation, image and trace bounds, pointer kinds, policy and malformed envelopes. Each profile also checks both contract and generic policies for every number from zero through the first gap after the final assigned number, plus `u32::MAX`. To refresh the declaration table use `--write` on the registry checker. Review handler coverage and the documented bounds separately.
+The [Rust host comparison](conformance/host_profiles.rs) uses `libivm` and `libiroha_data_model` to regenerate [12 host vectors](conformance/profiles-a1fce15b31.bin). Each profile has one exact descriptor and three re-encoded variants with a changed version, ABI hash or gas schedule. Omitting both libraries replays these vectors offline.
+
+The ABI fixture covers 881 Rust cases, including 42 accepted and 399 refused headers. It checks profile discovery, stale and cross-profile hashes, shifted fields, failure precedence, truncation, image and trace bounds, pointer kinds, policy and malformed envelopes. Each profile also checks both contract and generic policies for every number from zero through the first gap after the final assigned number, plus `u32::MAX`. To refresh the declaration table use `--write` on the registry checker. Review handler coverage and the documented bounds separately.
 
 ## Archived baseline
 
