@@ -1,7 +1,16 @@
 /// Check baseline ABI v1 syscall number admission for a contract or a generic program.
 /// Issuing the call still requires its metered execution handler and host authority.
-pub fn allows(number: u32, contract: bool) -> bool;
+#[contract_model("sha256:80d36c1aa8bac71f8199f214174efb7cd053f435ed9a0ad0891c18f9dddef65e")]
+pub fn allows(number: u32, contract: bool) -> bool
+    ensures number > 0x1022a ==> !result;
 
 /// Authenticate the original baseline ABI descriptor, gas schedule and framed HostProfile
 /// descriptor against the release. Return the domain-separated runtime definition identity.
-pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>;
+/// Descriptors of any other length are refused before anything is hashed.
+pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]>
+    ensures (abi.len() != 131466 || gas.len() != 9255 || host.len() != 114) ==> result == None;
+
+example allows(0x50, true) == true;
+example allows(0x1022b, true) != true;
+example authenticate([0u8; 1], [0u8; 1], [0u8; 1]) == None;
+example authenticate([0u8; 1], [0u8; 1], [0u8; 1]) != Some([0u8; 32]);

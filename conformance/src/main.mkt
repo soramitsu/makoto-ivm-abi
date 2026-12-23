@@ -223,7 +223,7 @@ fn release_descriptors(abi: &mut [u8], gas: &mut [u8], host: &mut [u8]) -> bool
 }
 
 fn run(op: u8) -> bool
-    uses io
+    uses io, alloc
 {
     let p = profile(byte());
     if op == 6 {
@@ -281,7 +281,7 @@ fn run(op: u8) -> bool
     false
 }
 fn main() -> u8
-    uses io
+    uses io, alloc
 {
     let mut next = read_byte();
     let mut ordinal: usize = 0;

@@ -27,12 +27,55 @@ pub struct View {
     pub start: usize,
     pub length: usize,
 }
-pub fn type_id(kind: Kind) -> u16;
-pub fn from_id(id: u16) -> Option<Kind>;
-pub fn allowed(profile: Profile, kind: Kind) -> bool;
+#[contract_model("sha256:3c6115705caf2501063dd3fe217515399a6bac8b6776ff733d5681944cdfca5e")]
+pub fn type_id(kind: Kind) -> u16
+    ensures 1 <= result && result <= 19 && result != 12;
+#[contract_model("sha256:a1de84b3977c68286a794f9610eace5840042968bef1f953a7dd2c43db28da86")]
+pub fn from_id(id: u16) -> Option<Kind>
+    ensures (id == 0 || id == 12 || id > 19) ==> result == None
+    ensures match result { Some(k) => 1 <= id && id <= 19 && id != 12, None => true };
+/// The generic carrier admits only Norito bytes; every other profile admits every kind.
+#[contract_model("sha256:a5e62aadd1c9413178a38ea72b618d9b2d0710edf845dff539d84fef4d7eb1a2")]
+pub fn allowed(profile: Profile, kind: Kind) -> bool
+    ensures result == (profile != Profile::C10GenericCarrier || kind == Kind::NoritoBytes);
 /// Validate the V1 TLV framing and payload digest; returns a range into the supplied bytes.
-pub fn open(bytes: &[u8], used: usize) -> Option<View>;
+#[contract_model("sha256:90701106b634b7e4af2210174ee0906d28797400e59ee10653a1b72535c3f9ff")]
+pub fn open(bytes: &[u8], used: usize) -> Option<View>
+    ensures (used > bytes.len() || used < 39) ==> result == None
+    ensures match result {
+        Some(v) => v.start == 7 && v.start + v.length + 32 == used && used <= bytes.len(),
+        None => true,
+    };
 /// Validate exactly [start, end) inside a larger immutable image and return its absolute payload range.
-pub fn open_range(bytes: &[u8], start: usize, end: usize) -> Option<View>;
+/// Refused (None) for a reversed range, a range outside the bytes or one shorter than
+/// the 39-byte frame.
+#[contract_model("sha256:0054958be13860002ac8f317f7a5f39c14062cc7d1e3d768d0687f443a3f1caf")]
+pub fn open_range(bytes: &[u8], start: usize, end: usize) -> Option<View>
+    ensures (start > end || end > bytes.len() || end < start + 39) ==> result == None
+    ensures match result {
+        Some(v) => v.start == start + 7 && v.start + v.length + 32 == end && end <= bytes.len(),
+        None => true,
+    };
 /// Encode V1 using the initialized prefix of the payload and exact Iroha payload hash.
-pub fn encode(kind: Kind, payload: &[u8], used: usize, out: &mut [u8]) -> Option<usize>;
+/// Refused (None), with out untouched, when the payload prefix or the 39-byte frame
+/// around it does not fit.
+#[contract_model("sha256:ffacec66745abe3969c7fb2fda3ab45d7af4907de5c05855dbdc56d48cdcfa7c")]
+pub fn encode(kind: Kind, payload: &[u8], used: usize, out: &mut [u8]) -> Option<usize>
+    ensures (used > payload.len() || used > 4294967295 || out.len() < 39 || used + 39 > out.len())
+        ==> (result == None && out == old(out))
+    ensures match result { Some(n) => n == used + 39 && n <= out.len(), None => true };
+
+const EMPTY_VIEW: View = View { kind: Kind::Blob, start: 7, length: 0 };
+
+example type_id(Kind::Blob) == 6;
+example type_id(Kind::ProofBlob) != 12;
+example from_id(6) == Some(Kind::Blob);
+example from_id(12) != Some(Kind::ProofBlob);
+example allowed(Profile::C10AbiV1, Kind::Blob) == true;
+example allowed(Profile::C10GenericCarrier, Kind::Blob) != true;
+example open([0u8; 8], 8) == None;
+example open([0u8; 8], 8) != Some(EMPTY_VIEW);
+example open_range([0u8; 8], 4, 2) == None;
+example open_range([0u8; 8], 4, 2) != Some(EMPTY_VIEW);
+example encode(Kind::Blob, [1u8; 1], 1, [0u8; 39] => [0u8; 39]) == None;
+example encode(Kind::Blob, [1u8; 1], 1, [0u8; 39] => [0u8; 39]) != Some(40);

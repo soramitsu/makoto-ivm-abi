@@ -32,19 +32,32 @@ pub struct Header {
     pub vector_length: u8,
     pub declares_contract: bool,
 }
-pub fn abi_hash(profile: Profile) -> [u8; 32];
+#[contract_model("sha256:25c3e74bd60e3959c081456231e66d0dc8685ff8e7737ade7de85feeb53511e8")]
+pub fn abi_hash(profile: Profile) -> [u8; 32]
+    ensures result[0] != 0 && result[31] != 0;
 /// Inspect the initialized prefix and fill out only after the profile accepts its fixed header.
 /// A contract-interface marker identifies the next section; section and code validity require separate checks.
-pub fn inspect(profile: Profile, bytes: &[u8], used: usize, out: &mut Header) -> Status;
+/// A refused header leaves out untouched.
+#[contract_model("sha256:267d57902750a12af4fec16f0735445171bfdc67aaa37a05891498d1fba78ecb")]
+pub fn inspect(profile: Profile, bytes: &[u8], used: usize, out: &mut Header) -> Status
+    ensures result != Status::Valid ==> out == old(out)
+    ensures (used > bytes.len() || used < 48) ==> result == Status::InvalidMetadata;
 /// Encode metadata in the selected engine's layout. Rust emits zero hash bytes for an unsupported ABI version.
+#[contract_model("sha256:ee9dc65ad46786ab308bcf68eebffa692078620843f289488dc39221ec3c4ed7")]
 pub fn encode(
     profile: Profile,
     metadata: Metadata,
     vector_length: u8,
     out: &mut [u8],
-) -> Option<usize>;
+) -> Option<usize>
+    ensures match result {
+        Some(n) => n <= out.len() && (n == 49) == (profile == Profile::BaselineAbiV1) && 48 <= n && n <= 49,
+        None => out.len() < 49 && out == old(out),
+    };
 /// Validate the separate baseline Core header policy, including its mandatory nonzero cycle budget.
-pub fn baseline_header_policy(metadata: Metadata, vector_length: u8) -> Status;
+#[contract_model("sha256:31037ef57a2545d6ffbe128c071c57a6594fc4cea79ff5ba9209beb8a2f69c04")]
+pub fn baseline_header_policy(metadata: Metadata, vector_length: u8) -> Status
+    ensures metadata.cycles == 0 ==> result != Status::Valid;
 pub enum CycleStatus {
     Valid,
     InvalidLimit,
@@ -53,4 +66,26 @@ pub enum CycleStatus {
     MaxCyclesExceedsUpperBound,
 }
 /// The baseline governed cycle limit checks fuel before the node ceiling. All limits must be nonzero.
-pub fn baseline_cycle_limits(cycles: u64, upper_bound: u64, fuel: u64) -> CycleStatus;
+#[contract_model("sha256:fd4a19f1c195811f1e08bb0f49a67f3e2db79769211d2d8773a98ac336a7dcf2")]
+pub fn baseline_cycle_limits(cycles: u64, upper_bound: u64, fuel: u64) -> CycleStatus
+    ensures (result == CycleStatus::InvalidLimit) == (fuel == 0 || upper_bound == 0)
+    ensures (result == CycleStatus::Valid)
+        == (fuel != 0 && upper_bound != 0 && cycles != 0 && cycles <= fuel && cycles <= upper_bound);
+
+const SAMPLE: Metadata = Metadata { major: 1, minor: 1, mode: 0, cycles: 1, abi_version: 1 };
+const UNBUDGETED: Metadata = Metadata { major: 1, minor: 1, mode: 0, cycles: 0, abi_version: 1 };
+const NO_HEADER: Header = Header { metadata: UNBUDGETED, header_len: 0, vector_length: 0, declares_contract: false };
+
+example abi_hash(Profile::BaselineAbiV1) == [
+    117, 49, 180, 93, 217, 215, 154, 171, 195, 160, 246, 74, 179, 10, 5, 58,
+    248, 71, 223, 226, 72, 7, 140, 255, 131, 154, 178, 225, 78, 50, 97, 167,
+];
+example abi_hash(Profile::C10AbiV1) != [0u8; 32];
+example baseline_cycle_limits(1, 1, 1) == CycleStatus::Valid;
+example baseline_cycle_limits(2, 1, 1) != CycleStatus::Valid;
+example baseline_header_policy(SAMPLE, 0) == Status::Valid;
+example baseline_header_policy(UNBUDGETED, 0) != Status::Valid;
+example encode(Profile::BaselineAbiV1, SAMPLE, 0, [0u8; 4] => [0u8; 4]) == None;
+example encode(Profile::BaselineAbiV1, SAMPLE, 0, [0u8; 4] => [0u8; 4]) != Some(49);
+example inspect(Profile::BaselineAbiV1, [0u8; 8], 8, NO_HEADER => NO_HEADER) == Status::InvalidMetadata;
+example inspect(Profile::BaselineAbiV1, [0u8; 8], 8, NO_HEADER => NO_HEADER) != Status::Valid;

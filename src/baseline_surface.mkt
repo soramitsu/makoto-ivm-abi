@@ -113,9 +113,14 @@ const DEFINITION: [u8; 32] = [
 ];
 
 pub fn allows(number: u32, contract: bool) -> bool {
+    // Above the last assigned number (ASSET_SAME_UID); the search would refuse it too.
+    if number > 0x1022a {
+        return false;
+    }
     let mut lo: usize = 0;
     let mut hi = CALLS.len() / 3;
     while lo < hi
+        invariant lo <= hi && hi <= 46
         decreases hi - lo
     {
         let mid = lo + (hi - lo) / 2;
@@ -145,6 +150,7 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]> {
     let mut original = [0u8; 160];
     let mut at: usize = 0;
     while at < domain.len()
+        invariant at <= domain.len() && domain.len() == 27
         decreases domain.len() - at
     {
         original[at] = domain[at];
@@ -157,6 +163,7 @@ pub fn authenticate(abi: &[u8], gas: &[u8], host: &[u8]) -> Option<[u8; 32]> {
     let start = at + 11;
     let mut i: usize = 0;
     while i < host.len()
+        invariant i <= host.len() && host.len() == 114 && start == 38
         decreases host.len() - i
     {
         original[start + i] = host[i];

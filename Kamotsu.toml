@@ -3,9 +3,19 @@ name = "ivm_abi"
 version = "0.1.0"
 edition = "2027"
 [toolchain]
-makoto = "0.1.0"
+makoto = "0.2.0"
+proof_profile = "makoto-linear/4"
 [library]
 modules = ["program_header","pointer_abi","baseline_surface"]
 [dependencies]
 byteorder = { path = "../byteorder" }
 iroha_crypto = { path = "../iroha_crypto" }
+
+[verification]
+memory_safety = "required"
+arithmetic_safety = "required"
+functional_correctness = "required"
+concurrency_safety = "required"
+verified_dependencies = true
+verified_codegen = false
+allow_unproven_assumptions = false
