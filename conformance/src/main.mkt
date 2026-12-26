@@ -3,18 +3,7 @@ use program_header::Profile;
 use program_header::Status;
 use program_header::Metadata;
 use program_header::Header;
-fn byte() -> u8
-    uses io
-{
-    match read_byte() {
-        Some(v) => v,
-        None => {
-            assert false;
-            0
-        }
-    }
-}
-fn size() -> usize
+fn size() -> Option<usize>
     uses io
 {
     let mut n: usize = 0;
@@ -22,12 +11,13 @@ fn size() -> usize
     while i < 4
         decreases 4 - i
     {
-        n |= (byte() as usize) << (8 * i) as u32;
+        let b = match read_byte() { Some(v) => v, None => { return None; } };
+        n |= (b as usize) << (8 * i) as u32;
         i += 1;
     }
-    n
+    Some(n)
 }
-fn word() -> u64
+fn word() -> Option<u64>
     uses io
 {
     let mut n: u64 = 0;
@@ -35,21 +25,24 @@ fn word() -> u64
     while i < 8
         decreases 8 - i
     {
-        n |= (byte() as u64) << (8 * i) as u32;
+        let b = match read_byte() { Some(v) => v, None => { return None; } };
+        n |= (b as u64) << (8 * i) as u32;
         i += 1;
     }
-    n
+    Some(n)
 }
-fn fill(out: &mut [u8], used: usize)
+fn fill(out: &mut [u8], used: usize) -> bool
+    requires used <= out.len()
     uses io
 {
     let mut i: usize = 0;
     while i < used
         decreases used - i
     {
-        out[i] = byte();
+        out[i] = match read_byte() { Some(v) => v, None => { return false; } };
         i += 1;
     }
+    true
 }
 fn profile(id: u8) -> Profile {
     match id {
@@ -72,24 +65,25 @@ fn status_id(s: Status) -> u8 {
         Status::ArtifactAbiHashMismatch => 8,
     }
 }
-fn metadata() -> Metadata
+fn metadata() -> Option<Metadata>
     uses io
 {
-    let major = byte();
-    let minor = byte();
-    let mode = byte();
-    let abi = byte();
-    let cycles = word();
-    Metadata { major: major, minor: minor, mode: mode, cycles: cycles, abi_version: abi }
+    let major = match read_byte() { Some(v) => v, None => { return None; } };
+    let minor = match read_byte() { Some(v) => v, None => { return None; } };
+    let mode = match read_byte() { Some(v) => v, None => { return None; } };
+    let abi = match read_byte() { Some(v) => v, None => { return None; } };
+    let cycles = match word() { Some(v) => v, None => { return None; } };
+    Some(Metadata { major: major, minor: minor, mode: mode, cycles: cycles, abi_version: abi })
 }
 fn inspect(p: Profile, used: usize, raw: &mut [u8]) -> bool
     uses io
 {
-    let prefix = size();
+    let prefix = match size() { Some(v) => v, None => { return false; } };
     if prefix > raw.len() || prefix > used {
         return false;
     }
-    fill(&mut raw, prefix);
+    let read_raw = fill(&mut raw, prefix);
+    if !read_raw { return false; }
     let mut out = Header {
         metadata: Metadata { major: 0, minor: 0, mode: 0, cycles: 0, abi_version: 0 },
         header_len: 0,
@@ -97,17 +91,19 @@ fn inspect(p: Profile, used: usize, raw: &mut [u8]) -> bool
         declares_contract: false,
     };
     let status = program_header::inspect(p, &raw, used, &mut out);
-    let expected = byte();
+    let expected = match read_byte() { Some(v) => v, None => { return false; } };
     if status_id(status) != expected {
         return false;
     }
     if expected != 0 {
         return out.header_len == 0;
     }
-    let size = byte() as usize;
-    let vector = byte();
-    let contract = byte();
-    let meta = metadata();
+    let size_byte = match read_byte() { Some(v) => v, None => { return false; } };
+    let size = size_byte as usize;
+    if size > 49 || size > raw.len() { return false; }
+    let vector = match read_byte() { Some(v) => v, None => { return false; } };
+    let contract = match read_byte() { Some(v) => v, None => { return false; } };
+    let meta = match metadata() { Some(v) => v, None => { return false; } };
     if out.metadata != meta
         || out.header_len != size
         || out.vector_length != vector
@@ -133,11 +129,14 @@ fn inspect(p: Profile, used: usize, raw: &mut [u8]) -> bool
 fn encode(p: Profile) -> bool
     uses io
 {
-    let m = metadata();
-    let vector = byte();
-    let count = byte() as usize;
+    let m = match metadata() { Some(v) => v, None => { return false; } };
+    let vector = match read_byte() { Some(v) => v, None => { return false; } };
+    let count_byte = match read_byte() { Some(v) => v, None => { return false; } };
+    let count = count_byte as usize;
+    if count > 49 { return false; }
     let mut expected = [0u8; 49];
-    fill(&mut expected, count);
+    let read_expected = fill(&mut expected, count);
+    if !read_expected { return false; }
     let mut dst = [0u8; 49];
     let got = program_header::encode(p, m, vector, &mut dst);
     got == Some(count) && dst == expected
@@ -145,13 +144,14 @@ fn encode(p: Profile) -> bool
 fn tlv(p: Profile) -> bool
     uses io
 {
-    let used = size();
+    let used = match size() { Some(v) => v, None => { return false; } };
     let mut input = [0u8; 4200];
     if used > 4200 {
         return false;
     }
-    fill(&mut input, used);
-    let flag = byte();
+    let read_input = fill(&mut input, used);
+    if !read_input { return false; }
+    let flag = match read_byte() { Some(v) => v, None => { return false; } };
     let opened = pointer_abi::open(&input, used);
     if flag == 0 {
         return match opened {
@@ -159,9 +159,10 @@ fn tlv(p: Profile) -> bool
             Some(v) => false,
         };
     }
-    let id = byte() as u16;
-    let policy = byte();
-    let n = size();
+    let tag = match read_byte() { Some(v) => v, None => { return false; } };
+    let id = tag as u16;
+    let policy = match read_byte() { Some(v) => v, None => { return false; } };
+    let n = match size() { Some(v) => v, None => { return false; } };
     let v = match opened {
         Some(x) => x,
         None => {
@@ -202,14 +203,19 @@ fn tlv(p: Profile) -> bool
 fn release_descriptors(abi: &mut [u8], gas: &mut [u8], host: &mut [u8]) -> bool
     uses io
 {
+    if abi.len() <= 20 || gas.len() <= 1000 || host.len() <= 113 { return false; }
     let abi_len = abi.len();
-    fill(&mut abi, abi_len);
+    let read_abi = fill(&mut abi, abi_len);
+    if !read_abi { return false; }
     let gas_len = gas.len();
-    fill(&mut gas, gas_len);
+    let read_gas = fill(&mut gas, gas_len);
+    if !read_gas { return false; }
     let host_len = host.len();
-    fill(&mut host, host_len);
+    let read_host = fill(&mut host, host_len);
+    if !read_host { return false; }
     let mut expected = [0u8; 32];
-    fill(&mut expected, 32);
+    let read_expected = fill(&mut expected, 32);
+    if !read_expected { return false; }
     let original = baseline_surface::authenticate(&abi, &gas, &host);
     abi[20] ^= 1;
     let altered_abi = baseline_surface::authenticate(&abi, &gas, &host);
@@ -225,13 +231,14 @@ fn release_descriptors(abi: &mut [u8], gas: &mut [u8], host: &mut [u8]) -> bool
 fn run(op: u8) -> bool
     uses io, alloc
 {
-    let p = profile(byte());
+    let id = match read_byte() { Some(v) => v, None => { return false; } };
+    let p = profile(id);
     if op == 6 {
-        let end = size();
+        let end = match size() { Some(v) => v, None => { return false; } };
         if end > 131072 { return false; }
         let mut i: usize = 0;
         while i < end decreases end - i {
-            let expected = byte();
+            let expected = match read_byte() { Some(v) => v, None => { return false; } };
             let contract = baseline_surface::allows(i as u32, true);
             let generic = baseline_surface::allows(i as u32, false);
             if contract != ((expected & 1) != 0) || generic != ((expected & 2) != 0) { return false; }
@@ -244,7 +251,7 @@ fn run(op: u8) -> bool
         return ok;
     }
     if op == 1 {
-        let n = size();
+        let n = match size() { Some(v) => v, None => { return false; } };
         if n <= 256 {
             let mut data = [0u8; 256];
             return inspect(p, n, &mut data);
@@ -259,15 +266,15 @@ fn run(op: u8) -> bool
         return tlv(p);
     }
     if op == 4 {
-        let meta = metadata();
-        let vector = byte();
-        let expected = byte();
+        let meta = match metadata() { Some(v) => v, None => { return false; } };
+        let vector = match read_byte() { Some(v) => v, None => { return false; } };
+        let expected = match read_byte() { Some(v) => v, None => { return false; } };
         return status_id(program_header::baseline_header_policy(meta, vector)) == expected;
     }
     if op == 5 {
-        let cycles = word();
-        let fuel = word();
-        let ceiling = word();
+        let cycles = match word() { Some(v) => v, None => { return false; } };
+        let fuel = match word() { Some(v) => v, None => { return false; } };
+        let ceiling = match word() { Some(v) => v, None => { return false; } };
         let status = program_header::baseline_cycle_limits(cycles, ceiling, fuel);
         let n: u8 = match status {
             CycleStatus::Valid => 0,
@@ -276,7 +283,8 @@ fn run(op: u8) -> bool
             CycleStatus::MaxCyclesExceedsFuel => 3,
             CycleStatus::MaxCyclesExceedsUpperBound => 4,
         };
-        return n == byte();
+        let expected = match read_byte() { Some(v) => v, None => { return false; } };
+        return n == expected;
     }
     false
 }
